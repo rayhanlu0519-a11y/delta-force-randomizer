@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b0f14" />
+  <title>三角洲行动 · 普通四套随机出装器</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">DF</div>
+        <div class="brand-text">
+          <h1>三角洲行动 · 随机出装器</h1>
+          <p class="subtitle">烽火地带 · 普通模式（大坝 / 长弓 / AZ3）· 最高四套</p>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="draw" role="tab" aria-selected="true">
+          随机出装
+        </button>
+        <button class="tab-btn" data-tab="codes" role="tab" aria-selected="false">
+          改枪码库 <span id="codeCountBadge" class="badge">0</span>
+        </button>
+        <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">
+          抽取记录 <span id="historyCountBadge" class="badge">0</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Tab 1: Randomizer -->
+    <main id="tab-draw" class="tab-panel active">
+      <!-- Control Bar: No-repeat pool status & settings -->
+      <section class="panel control-panel">
+        <div class="control-row">
+          <div class="toggle-group">
+            <label class="switch-label" title="开启后，已抽到过的项目在重置前不会再次出现">
+              <input type="checkbox" id="noRepeatToggle" checked />
+              <span class="switch-slider"></span>
+              <span class="switch-text">
+                <strong>不重复机制</strong>
+                <small>随到过一次不再重复</small>
+              </span>
+            </label>
+          </div>
+
+          <div class="pool-pills" id="poolStats">
+            <!-- Dynamically populated pool counters -->
+          </div>
+
+          <div class="control-actions">
+            <button id="resetAllPoolBtn" class="btn btn-outline btn-sm" title="刷新所有不重复池子">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              刷新重置池子
+            </button>
+            <button id="toggleFilterBtn" class="btn btn-ghost btn-sm" aria-expanded="false">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+              </svg>
+              规则筛选
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Filter Drawer -->
+        <div id="filterDrawer" class="filter-drawer hidden">
+          <div class="filter-grid">
+            <div class="filter-block">
+              <div class="filter-title">枪械类型（已排除霰弹枪、手枪）</div>
+              <div class="chip-group" id="weaponCategoryFilters"></div>
+            </div>
+            <div class="filter-block">
+              <div class="filter-title">头甲等级限制（最高四套）</div>
+              <div class="chip-group" id="tierFilters"></div>
+              <label class="inline-check">
+                <input type="checkbox" id="matchTierToggle" />
+                <span>头甲同级（例：3头配3甲、4头配4甲）</span>
+              </label>
+            </div>
+            <div class="filter-block">
+              <div class="filter-title">不重复机制生效范围</div>
+              <div class="chip-group" id="noRepeatScopeFilters">
+                <label class="chip-check"><input type="checkbox" data-scope="weapon" checked /><span>枪械去重</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="helmet" checked /><span>头盔去重</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="armor" checked /><span>护甲去重</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="map" checked /><span>地图去重</span></label>
+              </div>
+              <div class="scope-hint">提示：地图共 3 张，抽完 3 轮后可一键刷新或开启自动循环。</div>
+              <label class="inline-check">
+                <input type="checkbox" id="autoResetMapToggle" checked />
+                <span>地图抽完 3 张后自动刷新地图池</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Result Cards Grid -->
+      <section class="results-grid" aria-live="polite">
+        <!-- Map Card -->
+        <article class="result-card card-map" data-slot="map">
+          <div class="card-head">
+            <span class="slot-tag">部署地图 · 普通</span>
+            <div class="card-tools">
+              <button class="icon-btn lock-btn" data-lock="map" title="锁定/解锁地图">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                </svg>
+              </button>
+              <button class="icon-btn reroll-btn" data-reroll="map" title="单独重随地图">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="result-main" id="resMapName">待随机</div>
+            <div class="result-sub" id="resMapMeta">大坝 / 长弓 / AZ3</div>
+          </div>
+          <div class="card-foot">
+            <span class="tier-pill mode-normal">普通难度</span>
+            <span class="pool-mini" id="poolMapMini"></span>
+          </div>
+        </article>
+
+        <!-- Helmet Card -->
+        <article class="result-card card-helmet" data-slot="helmet">
+          <div class="card-head">
+            <span class="slot-tag">防弹头盔 · ≤4级</span>
+            <div class="card-tools">
+              <button class="icon-btn lock-btn" data-lock="helmet" title="锁定/解锁头盔">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                </svg>
+              </button>
+              <button class="icon-btn reroll-btn" data-reroll="helmet" title="单独重随头盔">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="result-main" id="resHelmetName">待随机</div>
+            <div class="result-sub" id="resHelmetMeta">1~4 级头盔随机</div>
+          </div>
+          <div class="card-foot">
+            <span class="tier-pill" id="resHelmetTier">未抽取</span>
+            <span class="pool-mini" id="poolHelmetMini"></span>
+          </div>
+        </article>
+
+        <!-- Armor Card -->
+        <article class="result-card card-armor" data-slot="armor">
+          <div class="card-head">
+            <span class="slot-tag">防弹护甲 · ≤4级</span>
+            <div class="card-tools">
+              <button class="icon-btn lock-btn" data-lock="armor" title="锁定/解锁护甲">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                </svg>
+              </button>
+              <button class="icon-btn reroll-btn" data-reroll="armor" title="单独重随护甲">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="result-main" id="resArmorName">待随机</div>
+            <div class="result-sub" id="resArmorMeta">1~4 级护甲随机</div>
+          </div>
+          <div class="card-foot">
+            <span class="tier-pill" id="resArmorTier">未抽取</span>
+            <span class="pool-mini" id="poolArmorMini"></span>
+          </div>
+        </article>
+
+        <!-- Weapon Card (Featured wider) -->
+        <article class="result-card card-weapon" data-slot="weapon">
+          <div class="card-head">
+            <span class="slot-tag">主武器 · 步枪 / 连发狙 / 单发狙 / 机枪</span>
+            <div class="card-tools">
+              <button class="icon-btn lock-btn" data-lock="weapon" title="锁定/解锁武器">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                </svg>
+              </button>
+              <button class="icon-btn reroll-btn" data-reroll="weapon" title="单独重随武器">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="result-main weapon-name" id="resWeaponName">待随机</div>
+            <div class="result-sub" id="resWeaponMeta">点击下方按钮一键生成战术出装</div>
+          </div>
+
+          <!-- Weapon Build Codes Inline Area -->
+          <div class="weapon-codes-box" id="resWeaponCodesBox">
+            <div class="weapon-codes-header">
+              <span>该枪已存改枪码</span>
+              <button id="quickAddCodeBtn" class="btn-link hidden">+ 为此枪添加改枪码</button>
+            </div>
+            <div id="resWeaponCodesList" class="weapon-codes-list">
+              <div class="empty-inline">抽到武器后，这里会自动展示你保存的改枪码，支持一键复制。</div>
+            </div>
+          </div>
+
+          <div class="card-foot">
+            <span class="tier-pill weapon-cat-pill" id="resWeaponCat">未抽取</span>
+            <span class="pool-mini" id="poolWeaponMini"></span>
+          </div>
+        </article>
+      </section>
+
+      <!-- Primary Action Bar -->
+      <section class="action-bar">
+        <button id="rollAllBtn" class="btn btn-primary btn-hero">
+          <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" />
+            <circle cx="15.5" cy="8.5" r="1.5" fill="currentColor" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+            <circle cx="8.5" cy="15.5" r="1.5" fill="currentColor" />
+            <circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" />
+          </svg>
+          <span>一键随机头甲枪 + 地图</span>
+          <kbd class="kbd-hint">Space</kbd>
+        </button>
+
+        <button id="copyLoadoutBtn" class="btn btn-secondary" disabled>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+          复制本局出装文本
+        </button>
+      </section>
+
+      <!-- Exhausted Pool Banner -->
+      <div id="exhaustedBanner" class="exhausted-banner hidden"></div>
+    </main>
+
+    <!-- Main Tab 2: Build Codes Library -->
+    <main id="tab-codes" class="tab-panel">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>我的改枪码库</h2>
+            <p class="muted">所有改枪码保存在当前浏览器本地，抽到对应枪械时自动展示并支持一键复制。</p>
+          </div>
+          <div class="panel-actions">
+            <button id="exportCodesBtn" class="btn btn-outline btn-sm">导出备份</button>
+            <label class="btn btn-outline btn-sm file-btn">
+              导入备份
+              <input type="file" id="importCodesInput" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <!-- Add Code Form -->
+        <form id="addCodeForm" class="code-form">
+          <div class="form-field">
+            <label for="codeWeaponSelect">选择枪械</label>
+            <select id="codeWeaponSelect" required></select>
+          </div>
+          <div class="form-field">
+            <label for="codeLabelInput">方案备注（选填）</label>
+            <input type="text" id="codeLabelInput" placeholder="例如：四套性价比 / 满改稳压 / 高倍点射" maxlength="30" />
+          </div>
+          <div class="form-field form-field-wide">
+            <label for="codeValueInput">改枪码（直接粘贴游戏内分享码）</label>
+            <input type="text" id="codeValueInput" placeholder="粘贴改枪码，例如：M4A1突击步枪-烽火地带-6F8A..." required />
+          </div>
+          <div class="form-submit">
+            <button type="submit" class="btn btn-primary">保存改枪码</button>
+          </div>
+        </form>
+
+        <!-- Search & Filter -->
+        <div class="codes-toolbar">
+          <input type="search" id="codesSearchInput" class="search-input" placeholder="搜索枪名、备注或改枪码..." />
+          <select id="codesCatFilter" class="select-sm">
+            <option value="all">全部分类</option>
+            <option value="ar">步枪</option>
+            <option value="dmr">连发狙</option>
+            <option value="sr">单发狙</option>
+            <option value="lmg">机枪</option>
+          </select>
+        </div>
+
+        <div id="codesListContainer" class="codes-list"></div>
+      </section>
+    </main>
+
+    <!-- Main Tab 3: History & Used Pool -->
+    <main id="tab-history" class="tab-panel">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>本轮已随到记录 & 去重池管理</h2>
+            <p class="muted">开启「不重复机制」时，下方已抽取过的武器/装备不会再被随到，可单独放回池中或一键重置。</p>
+          </div>
+          <div class="panel-actions">
+            <button id="resetPoolFromHistoryBtn" class="btn btn-outline btn-sm">重置去重池</button>
+            <button id="clearHistoryBtn" class="btn btn-danger-outline btn-sm">清空历史记录</button>
+          </div>
+        </div>
+
+        <div class="used-pools-grid" id="usedPoolsGrid"></div>
+
+        <h3 class="section-subhead">最近抽取记录</h3>
+        <div id="historyList" class="history-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Quick Add Code Modal -->
+  <div id="quickModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="quickModalTitle">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="quickModalTitle">添加改枪码</h3>
+        <button class="icon-btn" data-close-modal aria-label="关闭">✕</button>
+      </div>
+      <form id="quickModalForm" class="modal-body">
+        <input type="hidden" id="quickWeaponId" />
+        <div class="form-field">
+          <label>目标枪械</label>
+          <input type="text" id="quickWeaponName" readonly />
+        </div>
+        <div class="form-field">
+          <label for="quickCodeLabel">方案备注（选填）</label>
+          <input type="text" id="quickCodeLabel" placeholder="例如：四套半改 / 满改" maxlength="30" />
+        </div>
+        <div class="form-field">
+          <label for="quickCodeValue">改枪码</label>
+          <textarea id="quickCodeValue" rows="3" placeholder="粘贴游戏内导出的改枪码" required></textarea>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close-modal>取消</button>
+          <button type="submit" class="btn btn-primary">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
