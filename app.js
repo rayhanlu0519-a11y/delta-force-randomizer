@@ -2,6 +2,7 @@
   const DATA = window.DF_DATA;
   const STORAGE_KEY = "df_randomizer_state_v3";
   const LEGACY_KEYS = ["df_randomizer_state_v2", "df_randomizer_state_v1"];
+  const MAX_CODES_PER_WEAPON = 6;
 
   const defaultState = {
     settings: {
@@ -536,9 +537,11 @@
         $("resWeaponMeta").textContent = "上方可自由勾选步枪 / 连发狙 / 单发狙 / 机枪的任意组合";
         $("resWeaponBadge").textContent = "步枪 / 连狙 / 栓狙 / 机枪";
         $("resWeaponCat").textContent = "未抽取";
+        $("resWeaponCodeQuota").textContent = `0/${MAX_CODES_PER_WEAPON}`;
+        $("resWeaponCodeQuota").classList.remove("is-full");
         weaponImg.classList.add("is-placeholder");
         quickBtn.classList.add("hidden");
-        $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会自动展示你保存的改枪码，支持一键复制。</div>`;
+        $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会自动展示你和队友保存的所有改枪码（每把枪最多 ${MAX_CODES_PER_WEAPON} 个），按备注一眼区分、一键复制。</div>`;
       }
     }
   }
@@ -559,20 +562,35 @@
 
   function renderInlineWeaponCodes(weaponId) {
     const container = $("resWeaponCodesList");
+    const quotaEl = $("resWeaponCodeQuota");
+    const quickBtn = $("quickAddCodeBtn");
     const list = state.buildCodes.filter((c) => c.weaponId === weaponId);
+
+    quotaEl.textContent = `${list.length}/${MAX_CODES_PER_WEAPON}`;
+    quotaEl.classList.toggle("is-full", list.length >= MAX_CODES_PER_WEAPON);
+
+    if (list.length >= MAX_CODES_PER_WEAPON) {
+      quickBtn.textContent = "已满 6/6（去码库管理）";
+    } else {
+      quickBtn.textContent = `+ 新增一条（${list.length}/${MAX_CODES_PER_WEAPON}）`;
+    }
+
     if (list.length === 0) {
-      container.innerHTML = `<div class="empty-inline">这把枪还没有存改枪码，点击右上角「+ 为此枪添加改枪码」即可保存。</div>`;
+      container.innerHTML = `<div class="empty-inline">这把枪还没有存改枪码，点击右上角「+ 新增一条」可存最多 ${MAX_CODES_PER_WEAPON} 个不同备注的方案。</div>`;
       return;
     }
     container.innerHTML = list
       .map(
-        (c) => `
+        (c, idx) => `
       <div class="inline-code-item">
         <div class="inline-code-meta">
-          <span class="inline-code-label">${escapeHtml(c.label || "默认改枪方案")}</span>
+          <span class="inline-code-label">
+            <span class="inline-code-idx">#${idx + 1}</span>
+            <span>${escapeHtml(c.label || "未填备注")}</span>
+          </span>
           <span class="inline-code-str">${escapeHtml(c.code)}</span>
         </div>
-        <button class="btn btn-outline btn-sm" data-copy-code="${c.id}">复制改枪码</button>
+        <button class="btn btn-outline btn-sm" data-copy-code="${c.id}">复制</button>
       </div>
     `
       )
@@ -581,7 +599,7 @@
     container.querySelectorAll("[data-copy-code]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const found = state.buildCodes.find((x) => x.id === btn.dataset.copyCode);
-        if (found) copyText(found.code, "改枪码已复制！");
+        if (found) copyText(found.code, `已复制「${found.label || "改枪码"}」！`);
       });
     });
   }
@@ -668,8 +686,24 @@
       .join("");
   }
 
+  function updateSelectedWeaponQuota() {
+    const select = $("codeWeaponSelect");
+    const quotaEl = $("selectedWeaponQuota");
+    const submitBtn = $("saveCodeSubmitBtn");
+    if (!select || !quotaEl) return;
+    const wid = select.value;
+    const count = state.buildCodes.filter((c) => c.weaponId === wid).length;
+    quotaEl.textContent = `（已存 ${count}/${MAX_CODES_PER_WEAPON}）`;
+    quotaEl.classList.toggle("is-full", count >= MAX_CODES_PER_WEAPON);
+    if (submitBtn) {
+      submitBtn.disabled = count >= MAX_CODES_PER_WEAPON;
+      submitBtn.textContent = count >= MAX_CODES_PER_WEAPON ? `该枪已存满 ${MAX_CODES_PER_WEAPON} 个` : `保存到该枪槽位 (${count}/${MAX_CODES_PER_WEAPON})`;
+    }
+  }
+
   function renderCodesLibrary() {
     $("codeCountBadge").textContent = state.buildCodes.length;
+    updateSelectedWeaponQuota();
     const container = $("codesListContainer");
     const query = ($("codesSearchInput").value || "").trim().toLowerCase();
     const catFilter = $("codesCatFilter").value;
@@ -689,30 +723,58 @@
     if (filtered.length === 0) {
       container.innerHTML = `<div class="empty-state">${
         state.buildCodes.length === 0
-          ? "还没有保存过改枪码，在上方选择枪械并粘贴改枪码即可保存。"
+          ? `还没有保存过改枪码。每把枪最多可保存 ${MAX_CODES_PER_WEAPON} 个不同备注的改枪码，和朋友共用也不会冲突。`
           : "没有找到匹配的改枪码。"
       }</div>`;
       return;
     }
 
-    container.innerHTML = filtered
-      .map((item) => {
-        const weapon = byId(DATA.weapons, item.weaponId);
+    // Group by weapon so multiple friends' codes for the same gun are neatly organized
+    const grouped = new Map();
+    filtered.forEach((item) => {
+      if (!grouped.has(item.weaponId)) grouped.set(item.weaponId, []);
+      grouped.get(item.weaponId).push(item);
+    });
+
+    container.innerHTML = Array.from(grouped.entries())
+      .map(([weaponId, items]) => {
+        const weapon = byId(DATA.weapons, weaponId);
         const catLabel = DATA.weaponCategories[weapon.cat].label;
+        const totalForWeapon = state.buildCodes.filter((c) => c.weaponId === weaponId).length;
+        const rowsHtml = items
+          .map(
+            (item, idx) => `
+          <div class="slot-row">
+            <div class="code-card-info">
+              <div class="code-card-title">
+                <span class="inline-code-idx">#${idx + 1}</span>
+                <strong style="color:#fde68a">${escapeHtml(item.label || "未填备注")}</strong>
+              </div>
+              <div class="code-string">${escapeHtml(item.code)}</div>
+            </div>
+            <div class="code-card-actions">
+              <button class="btn btn-outline btn-sm" data-lib-copy="${item.id}">复制</button>
+              <button class="btn btn-ghost btn-sm" data-lib-edit="${item.id}">改备注</button>
+              <button class="btn btn-danger-outline btn-sm" data-lib-del="${item.id}">删除</button>
+            </div>
+          </div>
+        `
+          )
+          .join("");
+
         return `
-        <div class="code-card">
-          <div class="code-card-info">
-            <div class="code-card-title">
+        <div class="weapon-group-card">
+          <div class="weapon-group-head">
+            <div class="weapon-group-title">
+              <img src="${weapon.img}" alt="${escapeHtml(weapon.name)}" class="weapon-group-thumb" />
               <span class="code-tag">${catLabel}</span>
               <strong>${escapeHtml(weapon.name)}</strong>
-              ${item.label ? `<span class="code-label-tag">${escapeHtml(item.label)}</span>` : ""}
             </div>
-            <div class="code-string">${escapeHtml(item.code)}</div>
+            <span class="quota-pill ${totalForWeapon >= MAX_CODES_PER_WEAPON ? "is-full" : ""}">
+              槽位 ${totalForWeapon}/${MAX_CODES_PER_WEAPON}
+            </span>
           </div>
-          <div class="code-card-actions">
-            <button class="btn btn-outline btn-sm" data-lib-copy="${item.id}">复制</button>
-            <button class="btn btn-danger-outline btn-sm" data-lib-del="${item.id}">删除</button>
-          </div>
+          <div class="weapon-group-slots">${rowsHtml}</div>
         </div>
       `;
       })
@@ -721,7 +783,21 @@
     container.querySelectorAll("[data-lib-copy]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const found = state.buildCodes.find((x) => x.id === btn.dataset.libCopy);
-        if (found) copyText(found.code, "改枪码已复制！");
+        if (found) copyText(found.code, `已复制「${found.label || "改枪码"}」！`);
+      });
+    });
+
+    container.querySelectorAll("[data-lib-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = state.buildCodes.find((x) => x.id === btn.dataset.libEdit);
+        if (!found) return;
+        const nextLabel = window.prompt("修改备注（例如：阿明-满改 / 小王-四套半改）：", found.label || "");
+        if (nextLabel === null) return;
+        found.label = nextLabel.trim().slice(0, 32) || "未填备注";
+        saveState();
+        renderCodesLibrary();
+        renderResults();
+        showToast("备注已更新！");
       });
     });
 
@@ -836,18 +912,31 @@
 
   function addBuildCode(weaponId, label, code) {
     const trimmed = code.trim();
-    if (!weaponId || !trimmed) return;
+    const cleanLabel = label.trim() || "默认方案";
+    if (!weaponId || !trimmed) return false;
+
+    const existingForWeapon = state.buildCodes.filter((c) => c.weaponId === weaponId);
+    if (existingForWeapon.length >= MAX_CODES_PER_WEAPON) {
+      showToast(`每把枪最多保存 ${MAX_CODES_PER_WEAPON} 个改枪码，请先删除旧方案`);
+      return false;
+    }
+    if (existingForWeapon.some((c) => c.code === trimmed)) {
+      showToast("这把枪已经保存过相同的改枪码啦");
+      return false;
+    }
+
     state.buildCodes.unshift({
       id: "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
       weaponId,
-      label: label.trim(),
+      label: cleanLabel,
       code: trimmed,
       createdAt: Date.now()
     });
     saveState();
     renderCodesLibrary();
     renderResults();
-    showToast("改枪码已保存！");
+    showToast(`已保存「${cleanLabel}」(${existingForWeapon.length + 1}/${MAX_CODES_PER_WEAPON})`);
+    return true;
   }
 
   function bindEvents() {
@@ -986,11 +1075,15 @@
       copyText(lines.join("\n"), "本局出装已复制，可直接发给队友！");
     });
 
+    $("codeWeaponSelect").addEventListener("change", updateSelectedWeaponQuota);
+
     $("addCodeForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      addBuildCode($("codeWeaponSelect").value, $("codeLabelInput").value, $("codeValueInput").value);
-      $("codeLabelInput").value = "";
-      $("codeValueInput").value = "";
+      const ok = addBuildCode($("codeWeaponSelect").value, $("codeLabelInput").value, $("codeValueInput").value);
+      if (ok) {
+        $("codeLabelInput").value = "";
+        $("codeValueInput").value = "";
+      }
     });
 
     $("codesSearchInput").addEventListener("input", renderCodesLibrary);
@@ -1046,12 +1139,18 @@
     $("quickAddCodeBtn").addEventListener("click", () => {
       const weapon = byId(DATA.weapons, state.current.weapon);
       if (!weapon) return;
+      const count = state.buildCodes.filter((c) => c.weaponId === weapon.id).length;
+      if (count >= MAX_CODES_PER_WEAPON) {
+        document.querySelector('.tab-btn[data-tab="codes"]').click();
+        showToast(`该枪已满 ${MAX_CODES_PER_WEAPON} 个槽位，可在这里管理或删除旧方案`);
+        return;
+      }
       $("quickWeaponId").value = weapon.id;
-      $("quickWeaponName").value = weapon.name;
+      $("quickWeaponName").value = `${weapon.name}（当前 ${count}/${MAX_CODES_PER_WEAPON}）`;
       $("quickCodeLabel").value = "";
       $("quickCodeValue").value = "";
       $("quickModal").classList.remove("hidden");
-      $("quickCodeValue").focus();
+      $("quickCodeLabel").focus();
     });
 
     document.querySelectorAll("[data-close-modal]").forEach((el) => {
@@ -1060,8 +1159,8 @@
 
     $("quickModalForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      addBuildCode($("quickWeaponId").value, $("quickCodeLabel").value, $("quickCodeValue").value);
-      $("quickModal").classList.add("hidden");
+      const ok = addBuildCode($("quickWeaponId").value, $("quickCodeLabel").value, $("quickCodeValue").value);
+      if (ok) $("quickModal").classList.add("hidden");
     });
   }
 
