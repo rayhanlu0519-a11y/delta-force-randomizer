@@ -1,35 +1,21 @@
 (function () {
   const DATA = window.DF_DATA;
-  const STORAGE_KEY = "df_randomizer_state_v2";
-  const LEGACY_KEY = "df_randomizer_state_v1";
+  const STORAGE_KEY = "df_randomizer_state_v3";
+  const LEGACY_KEYS = ["df_randomizer_state_v2", "df_randomizer_state_v1"];
 
   const defaultState = {
     settings: {
       noRepeat: true,
+      sound: true,
       matchTier: false,
       autoResetMap: true,
       categories: { ar: true, dmr: true, sr: true, lmg: true },
       tiers: { 3: true, 4: true },
       noRepeatScope: { weapon: true, helmet: true, armor: true, map: true }
     },
-    used: {
-      weapon: [],
-      helmet: [],
-      armor: [],
-      map: []
-    },
-    locks: {
-      weapon: false,
-      helmet: false,
-      armor: false,
-      map: false
-    },
-    current: {
-      weapon: null,
-      helmet: null,
-      armor: null,
-      map: null
-    },
+    used: { weapon: [], helmet: [], armor: [], map: [] },
+    locks: { weapon: false, helmet: false, armor: false, map: false },
+    current: { weapon: null, helmet: null, armor: null, map: null },
     buildCodes: [],
     history: []
   };
@@ -37,6 +23,7 @@
   let state = loadState();
   let isRolling = false;
   let toastTimer = null;
+  let audioCtx = null;
 
   function loadState() {
     try {
@@ -58,13 +45,15 @@
           history: Array.isArray(parsed.history) ? parsed.history : []
         };
       }
-      // Migrate buildCodes from v1 if present
-      const legacyRaw = localStorage.getItem(LEGACY_KEY);
       const fresh = structuredClone(defaultState);
-      if (legacyRaw) {
-        const legacy = JSON.parse(legacyRaw);
-        if (Array.isArray(legacy.buildCodes)) {
-          fresh.buildCodes = legacy.buildCodes;
+      for (const key of LEGACY_KEYS) {
+        const legacyRaw = localStorage.getItem(key);
+        if (legacyRaw) {
+          const legacy = JSON.parse(legacyRaw);
+          if (Array.isArray(legacy.buildCodes) && legacy.buildCodes.length > 0) {
+            fresh.buildCodes = legacy.buildCodes;
+            break;
+          }
         }
       }
       return fresh;
@@ -84,6 +73,58 @@
   const $ = (id) => document.getElementById(id);
   const byId = (arr, id) => arr.find((item) => item.id === id) || null;
   const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+  // Web Audio Synthesizer for Roulette Mechanical Ticks & Lock-in Chime
+  function getAudioCtx() {
+    if (!state.settings.sound) return null;
+    try {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function playTick(pitch = 680) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(pitch, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.032);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.038);
+  }
+
+  function playLockChime(final = false) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const notes = final ? [587.33, 880, 1174.66] : [523.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      const t = ctx.currentTime + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.09, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
 
   function showToast(msg) {
     const el = $("toast");
@@ -115,15 +156,9 @@
 
   function getEligibleList(slot) {
     if (slot === "map") return DATA.maps;
-    if (slot === "weapon") {
-      return DATA.weapons.filter((w) => state.settings.categories[w.cat]);
-    }
-    if (slot === "helmet") {
-      return DATA.helmets.filter((h) => state.settings.tiers[h.tier]);
-    }
-    if (slot === "armor") {
-      return DATA.armors.filter((a) => state.settings.tiers[a.tier]);
-    }
+    if (slot === "weapon") return DATA.weapons.filter((w) => state.settings.categories[w.cat]);
+    if (slot === "helmet") return DATA.helmets.filter((h) => state.settings.tiers[h.tier]);
+    if (slot === "armor") return DATA.armors.filter((a) => state.settings.tiers[a.tier]);
     return [];
   }
 
@@ -161,7 +196,94 @@
     renderAll();
   }
 
-  function rollSlots(slotsToRoll) {
+  // === EXTENDED TACTICAL ROULETTE ANIMATION ===
+  function spinSlotRoulette(slot, winner, durationMs, isFinal) {
+    return new Promise((resolve) => {
+      const stage = $(`roulette-${slot}`);
+      const track = $(`track-${slot}`);
+      const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
+      const eligible = getEligibleList(slot);
+
+      const tileWidth = slot === "weapon" ? 168 : 144;
+      const totalTiles = slot === "weapon" ? 38 : 30;
+      const winnerIndex = totalTiles - 5;
+
+      // Build strip of real official item tiles with the winner placed precisely at winnerIndex
+      const tiles = [];
+      for (let i = 0; i < totalTiles; i++) {
+        const item = i === winnerIndex ? winner : pickRandom(eligible);
+        const color =
+          slot === "map"
+            ? "var(--accent)"
+            : item.tier === 3
+            ? "var(--tier-3)"
+            : item.tier === 4
+            ? "var(--tier-4)"
+            : "var(--accent)";
+        tiles.push(`
+          <div class="reel-tile ${slot === "map" ? "reel-map" : ""}" style="--tile-color:${color}">
+            <img src="${item.img}" alt="${escapeHtml(item.name)}" />
+            <span class="reel-tile-name">${escapeHtml(item.name)}</span>
+          </div>
+        `);
+      }
+
+      track.style.transition = "none";
+      track.style.transform = "translate3d(0px, 0, 0)";
+      track.innerHTML = tiles.join("");
+      stage.classList.remove("hidden");
+      card.classList.add("is-spinning");
+
+      // Show "滚动中..." status on card text while wheel spins
+      if (slot === "map") $("resMapName").textContent = "转盘锁定中...";
+      if (slot === "helmet") $("resHelmetName").textContent = "转盘锁定中...";
+      if (slot === "armor") $("resArmorName").textContent = "转盘锁定中...";
+      if (slot === "weapon") $("resWeaponName").textContent = "转盘锁定中...";
+
+      // Compute exact target offset so winner tile lands dead-center under the laser pointer
+      const stageWidth = stage.clientWidth || 320;
+      const jitter = (Math.random() - 0.5) * (tileWidth * 0.32);
+      const targetX = winnerIndex * tileWidth + tileWidth / 2 - stageWidth / 2 + jitter;
+
+      // Force reflow before starting smooth cubic-bezier deceleration
+      void track.offsetWidth;
+      track.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.88, 0.14, 1)`;
+      track.style.transform = `translate3d(-${targetX}px, 0, 0)`;
+
+      // Schedule decelerating mechanical ticks synced to the spin
+      if (isFinal) {
+        let elapsed = 0;
+        let gap = 58;
+        const scheduleTick = () => {
+          if (elapsed >= durationMs - 140) return;
+          playTick(620 + Math.random() * 140);
+          elapsed += gap;
+          gap = Math.min(270, gap * 1.075);
+          setTimeout(scheduleTick, gap);
+        };
+        scheduleTick();
+      }
+
+      setTimeout(() => {
+        // Hold briefly on landed tile so user clearly sees the pointer stop on the winner
+        playLockChime(isFinal);
+        state.current[slot] = winner.id;
+        markUsed(slot, winner);
+        renderSingleResult(slot);
+        card.classList.remove("is-spinning");
+        card.classList.remove("pop");
+        void card.offsetWidth;
+        card.classList.add("pop");
+
+        setTimeout(() => {
+          stage.classList.add("hidden");
+          resolve();
+        }, 420);
+      }, durationMs);
+    });
+  }
+
+  async function rollSlots(slotsToRoll) {
     if (isRolling) return;
 
     for (const slot of slotsToRoll) {
@@ -213,78 +335,49 @@
 
     isRolling = true;
     const rollBtn = $("rollAllBtn");
+    const rollLabel = $("rollBtnLabel");
     rollBtn.disabled = true;
+    rollBtn.classList.add("spinning");
+    rollLabel.textContent = "战术转盘高速转动中...";
 
-    const animatingSlots = Object.keys(picked);
-    animatingSlots.forEach((slot) => {
-      const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
-      if (card) card.classList.add("rolling");
-    });
+    // Staggered extended durations for dramatic sequential lock-in!
+    const activeSlots = Object.keys(picked);
+    const singleMode = activeSlots.length === 1;
+    const durationMap = {
+      map: singleMode ? 2800 : 2500,
+      helmet: singleMode ? 2800 : 3150,
+      armor: singleMode ? 2800 : 3800,
+      weapon: singleMode ? 3200 : 4500
+    };
 
-    let ticks = 0;
-    const maxTicks = 7;
-    const interval = setInterval(() => {
-      ticks++;
-      animatingSlots.forEach((slot) => {
-        const eligible = getEligibleList(slot);
-        if (eligible.length > 0) {
-          renderSlotPreview(slot, pickRandom(eligible));
-        }
+    const maxDuration = Math.max(...activeSlots.map((s) => durationMap[s]));
+    const promises = activeSlots.map((slot) =>
+      spinSlotRoulette(slot, picked[slot], durationMap[slot], durationMap[slot] === maxDuration)
+    );
+
+    await Promise.all(promises);
+
+    if (state.current.weapon || state.current.map) {
+      state.history.unshift({
+        time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        map: state.current.map,
+        helmet: state.current.helmet,
+        armor: state.current.armor,
+        weapon: state.current.weapon
       });
+      if (state.history.length > 40) state.history.pop();
+    }
 
-      if (ticks >= maxTicks) {
-        clearInterval(interval);
-        animatingSlots.forEach((slot) => {
-          const item = picked[slot];
-          state.current[slot] = item.id;
-          markUsed(slot, item);
-          const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
-          if (card) {
-            card.classList.remove("rolling");
-            card.classList.remove("pop");
-            void card.offsetWidth;
-            card.classList.add("pop");
-          }
-        });
+    $("geminiQuote").textContent = `「${pickRandom(DATA.geminiQuotes)}」`;
 
-        if (state.current.weapon || state.current.map) {
-          state.history.unshift({
-            time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-            map: state.current.map,
-            helmet: state.current.helmet,
-            armor: state.current.armor,
-            weapon: state.current.weapon
-          });
-          if (state.history.length > 40) state.history.pop();
-        }
-
-        // Rotate Gemini quote
-        $("geminiQuote").textContent = `「${pickRandom(DATA.geminiQuotes)}」`;
-
-        isRolling = false;
-        rollBtn.disabled = false;
-        saveState();
-        renderAll();
-        if (exhausted.length > 0) {
-          renderExhaustedBanner(exhausted);
-        }
-      }
-    }, 45);
-  }
-
-  function renderSlotPreview(slot, item) {
-    if (slot === "map") {
-      $("resMapName").textContent = item.name;
-      $("resMapImg").src = item.img;
-    } else if (slot === "helmet") {
-      $("resHelmetName").textContent = item.name;
-      $("resHelmetImg").src = item.img;
-    } else if (slot === "armor") {
-      $("resArmorName").textContent = item.name;
-      $("resArmorImg").src = item.img;
-    } else if (slot === "weapon") {
-      $("resWeaponName").textContent = item.name;
-      $("resWeaponImg").src = DATA.weaponCategories[item.cat].img;
+    isRolling = false;
+    rollBtn.disabled = false;
+    rollBtn.classList.remove("spinning");
+    rollLabel.textContent = "启动战术转盘 · 随机头甲枪 + 地图";
+    saveState();
+    renderAll();
+    if (exhausted.length > 0) {
+      renderExhaustedBanner(exhausted);
     }
   }
 
@@ -343,101 +436,116 @@
     });
   }
 
+  function renderSingleResult(slot) {
+    if (slot === "map") {
+      const map = byId(DATA.maps, state.current.map);
+      const mapCard = document.querySelector('.result-card[data-slot="map"]');
+      const mapImg = $("resMapImg");
+      if (map) {
+        $("resMapName").textContent = map.name;
+        $("resMapMeta").textContent = map.desc;
+        $("resMapBadge").textContent = map.tag;
+        mapImg.src = map.img;
+        mapImg.classList.remove("is-placeholder");
+        mapCard.style.setProperty("--card-accent", "var(--accent)");
+      } else {
+        $("resMapName").textContent = "待随机";
+        $("resMapMeta").textContent = "零号大坝 / 长弓溪谷 / AZ3 核电站";
+        $("resMapBadge").textContent = "大坝 / 长弓 / AZ3";
+        mapImg.classList.add("is-placeholder");
+      }
+    }
+
+    if (slot === "helmet") {
+      const helmet = byId(DATA.helmets, state.current.helmet);
+      const helmetCard = document.querySelector('.result-card[data-slot="helmet"]');
+      const helmetTierEl = $("resHelmetTier");
+      const helmetImg = $("resHelmetImg");
+      helmetTierEl.className = "tier-pill";
+      if (helmet) {
+        const t = DATA.tierLabels[helmet.tier];
+        $("resHelmetName").textContent = helmet.name;
+        $("resHelmetMeta").textContent = helmet.note;
+        $("resHelmetBadge").textContent = helmet.badge;
+        helmetImg.src = helmet.img;
+        helmetImg.classList.remove("is-placeholder");
+        helmetTierEl.textContent = t.name;
+        helmetTierEl.classList.add(t.colorClass);
+        helmetCard.style.setProperty("--card-accent", `var(--tier-${helmet.tier})`);
+        helmetCard.querySelector(".card-media").style.setProperty(
+          "--stage-glow",
+          helmet.tier === 3 ? "rgba(56, 189, 248, 0.22)" : "rgba(192, 132, 252, 0.24)"
+        );
+      } else {
+        $("resHelmetName").textContent = "待随机";
+        $("resHelmetMeta").textContent = "MC201 听力三头 + DICH / GT1 / MHS";
+        $("resHelmetBadge").textContent = "无自闭头 · 无1/2级";
+        helmetImg.classList.add("is-placeholder");
+        helmetTierEl.textContent = "未抽取";
+      }
+    }
+
+    if (slot === "armor") {
+      const armor = byId(DATA.armors, state.current.armor);
+      const armorCard = document.querySelector('.result-card[data-slot="armor"]');
+      const armorTierEl = $("resArmorTier");
+      const armorImg = $("resArmorImg");
+      armorTierEl.className = "tier-pill";
+      if (armor) {
+        const t = DATA.tierLabels[armor.tier];
+        $("resArmorName").textContent = armor.name;
+        $("resArmorMeta").textContent = armor.note;
+        $("resArmorBadge").textContent = armor.badge;
+        armorImg.src = armor.img;
+        armorImg.classList.remove("is-placeholder");
+        armorTierEl.textContent = t.name;
+        armorTierEl.classList.add(t.colorClass);
+        armorCard.style.setProperty("--card-accent", `var(--tier-${armor.tier})`);
+        armorCard.querySelector(".card-media").style.setProperty(
+          "--stage-glow",
+          armor.tier === 3 ? "rgba(56, 189, 248, 0.22)" : "rgba(192, 132, 252, 0.24)"
+        );
+      } else {
+        $("resArmorName").textContent = "待随机";
+        $("resArmorMeta").textContent = "射手战术背心 + 全五款四级甲";
+        $("resArmorBadge").textContent = "无胸挂 · 无1/2级";
+        armorImg.classList.add("is-placeholder");
+        armorTierEl.textContent = "未抽取";
+      }
+    }
+
+    if (slot === "weapon") {
+      const weapon = byId(DATA.weapons, state.current.weapon);
+      const weaponCard = document.querySelector('.result-card[data-slot="weapon"]');
+      const weaponImg = $("resWeaponImg");
+      const quickBtn = $("quickAddCodeBtn");
+      if (weapon) {
+        const catInfo = DATA.weaponCategories[weapon.cat];
+        $("resWeaponName").textContent = weapon.name;
+        $("resWeaponMeta").textContent = `${catInfo.fullLabel} · 口径 ${weapon.caliber}`;
+        $("resWeaponBadge").textContent = `${catInfo.label} · ${weapon.caliber}`;
+        $("resWeaponCat").textContent = catInfo.label;
+        weaponImg.src = weapon.img;
+        weaponImg.classList.remove("is-placeholder");
+        weaponCard.style.setProperty("--card-accent", "var(--accent)");
+        weaponCard.querySelector(".weapon-media").style.setProperty("--stage-glow", "rgba(0, 229, 153, 0.2)");
+        quickBtn.classList.remove("hidden");
+        renderInlineWeaponCodes(weapon.id);
+      } else {
+        $("resWeaponName").textContent = "待随机";
+        $("resWeaponMeta").textContent = "上方可自由勾选步枪 / 连发狙 / 单发狙 / 机枪的任意组合";
+        $("resWeaponBadge").textContent = "步枪 / 连狙 / 栓狙 / 机枪";
+        $("resWeaponCat").textContent = "未抽取";
+        weaponImg.classList.add("is-placeholder");
+        quickBtn.classList.add("hidden");
+        $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会自动展示你保存的改枪码，支持一键复制。</div>`;
+      }
+    }
+  }
+
   function renderResults() {
-    // Map
-    const map = byId(DATA.maps, state.current.map);
-    const mapCard = document.querySelector('.result-card[data-slot="map"]');
-    const mapImg = $("resMapImg");
-    if (map) {
-      $("resMapName").textContent = map.name;
-      $("resMapMeta").textContent = map.desc;
-      $("resMapBadge").textContent = map.tag;
-      mapImg.src = map.img;
-      mapImg.classList.remove("is-placeholder");
-      mapCard.style.setProperty("--card-accent", "var(--accent)");
-    } else {
-      $("resMapName").textContent = "待随机";
-      $("resMapMeta").textContent = "零号大坝 / 长弓溪谷 / AZ3 核电站";
-      $("resMapBadge").textContent = "大坝 / 长弓 / AZ3";
-      mapImg.classList.add("is-placeholder");
-    }
-
-    // Helmet
-    const helmet = byId(DATA.helmets, state.current.helmet);
-    const helmetCard = document.querySelector('.result-card[data-slot="helmet"]');
-    const helmetTierEl = $("resHelmetTier");
-    const helmetImg = $("resHelmetImg");
-    helmetTierEl.className = "tier-pill";
-    if (helmet) {
-      const t = DATA.tierLabels[helmet.tier];
-      $("resHelmetName").textContent = helmet.name;
-      $("resHelmetMeta").textContent = helmet.note;
-      $("resHelmetBadge").textContent = helmet.badge;
-      helmetImg.src = helmet.img;
-      helmetImg.classList.remove("is-placeholder");
-      helmetTierEl.textContent = t.name;
-      helmetTierEl.classList.add(t.colorClass);
-      helmetCard.style.setProperty("--card-accent", `var(--tier-${helmet.tier})`);
-    } else {
-      $("resHelmetName").textContent = "待随机";
-      $("resHelmetMeta").textContent = "MC201 听力三头 + DICH / GT1 / MHS";
-      $("resHelmetBadge").textContent = "无自闭头 · 无1/2级";
-      helmetImg.classList.add("is-placeholder");
-      helmetTierEl.textContent = "未抽取";
-    }
-
-    // Armor
-    const armor = byId(DATA.armors, state.current.armor);
-    const armorCard = document.querySelector('.result-card[data-slot="armor"]');
-    const armorTierEl = $("resArmorTier");
-    const armorImg = $("resArmorImg");
-    armorTierEl.className = "tier-pill";
-    if (armor) {
-      const t = DATA.tierLabels[armor.tier];
-      $("resArmorName").textContent = armor.name;
-      $("resArmorMeta").textContent = armor.note;
-      $("resArmorBadge").textContent = armor.badge;
-      armorImg.src = armor.img;
-      armorImg.classList.remove("is-placeholder");
-      armorTierEl.textContent = t.name;
-      armorTierEl.classList.add(t.colorClass);
-      armorCard.style.setProperty("--card-accent", `var(--tier-${armor.tier})`);
-    } else {
-      $("resArmorName").textContent = "待随机";
-      $("resArmorMeta").textContent = "射手战术背心 + 全四级甲";
-      $("resArmorBadge").textContent = "无胸挂 · 无1/2级";
-      armorImg.classList.add("is-placeholder");
-      armorTierEl.textContent = "未抽取";
-    }
-
-    // Weapon
-    const weapon = byId(DATA.weapons, state.current.weapon);
-    const weaponCard = document.querySelector('.result-card[data-slot="weapon"]');
-    const weaponImg = $("resWeaponImg");
-    const quickBtn = $("quickAddCodeBtn");
-    if (weapon) {
-      const catInfo = DATA.weaponCategories[weapon.cat];
-      $("resWeaponName").textContent = weapon.name;
-      $("resWeaponMeta").textContent = `${catInfo.fullLabel} · 口径 ${weapon.caliber}`;
-      $("resWeaponBadge").textContent = `${catInfo.label} · ${weapon.caliber}`;
-      $("resWeaponCat").textContent = catInfo.label;
-      weaponImg.src = catInfo.img;
-      weaponImg.classList.remove("is-placeholder");
-      weaponCard.style.setProperty("--card-accent", "var(--accent)");
-      quickBtn.classList.remove("hidden");
-      renderInlineWeaponCodes(weapon.id);
-    } else {
-      $("resWeaponName").textContent = "待随机";
-      $("resWeaponMeta").textContent = "上方可自由勾选步枪 / 连发狙 / 单发狙 / 机枪的任意组合";
-      $("resWeaponBadge").textContent = "步枪 / 连狙 / 栓狙 / 机枪";
-      $("resWeaponCat").textContent = "未抽取";
-      weaponImg.classList.add("is-placeholder");
-      quickBtn.classList.add("hidden");
-      $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会自动展示你保存的改枪码，支持一键复制。</div>`;
-    }
-
-    // Lock states
     ["map", "helmet", "armor", "weapon"].forEach((slot) => {
+      renderSingleResult(slot);
       const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
       const btn = document.querySelector(`.lock-btn[data-lock="${slot}"]`);
       const locked = state.locks[slot];
@@ -446,7 +554,7 @@
       btn.title = locked ? "已锁定（点击解锁）" : "点击锁定此项";
     });
 
-    $("copyLoadoutBtn").disabled = !(map || helmet || armor || weapon);
+    $("copyLoadoutBtn").disabled = !(state.current.map || state.current.helmet || state.current.armor || state.current.weapon);
   }
 
   function renderInlineWeaponCodes(weaponId) {
@@ -510,6 +618,7 @@
 
   function renderFilters() {
     $("noRepeatToggle").checked = state.settings.noRepeat;
+    $("soundToggle").checked = state.settings.sound;
     $("matchTierToggle").checked = state.settings.matchTier;
     $("autoResetMapToggle").checked = state.settings.autoResetMap;
 
@@ -681,7 +790,7 @@
 
     const histEl = $("historyList");
     if (state.history.length === 0) {
-      histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「随机出装」抽一局吧！</div>`;
+      histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「转盘出装」抽一局吧！</div>`;
       return;
     }
 
@@ -742,12 +851,10 @@
   }
 
   function bindEvents() {
-    // Hakimi Blessing Easter Egg
     $("hakimiBtn").addEventListener("click", () => {
       showToast(pickRandom(DATA.hakimiBlessings));
     });
 
-    // Select all weapon categories
     $("selectAllCatsBtn").addEventListener("click", () => {
       state.settings.categories = { ar: true, dmr: true, sr: true, lmg: true };
       saveState();
@@ -756,7 +863,6 @@
       showToast("已全选 4 类武器");
     });
 
-    // Tabs
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const tab = btn.dataset.tab;
@@ -770,7 +876,6 @@
       });
     });
 
-    // Main Roll Button
     $("rollAllBtn").addEventListener("click", () => {
       const slots = ["map", "helmet", "armor", "weapon"].filter((s) => !state.locks[s]);
       if (slots.length === 0) {
@@ -780,7 +885,6 @@
       rollSlots(slots);
     });
 
-    // Spacebar shortcut
     document.addEventListener("keydown", (e) => {
       const tag = document.activeElement?.tagName;
       if (e.code === "Space" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
@@ -819,6 +923,12 @@
       renderWeaponCategoryBar();
       renderPoolStats();
       showToast(e.target.checked ? "已开启不重复机制" : "已关闭不重复机制（可重复随到）");
+    });
+
+    $("soundToggle").addEventListener("change", (e) => {
+      state.settings.sound = e.target.checked;
+      saveState();
+      showToast(e.target.checked ? "已开启转盘机械音效" : "已静音转盘音效");
     });
 
     $("matchTierToggle").addEventListener("change", (e) => {
@@ -887,7 +997,7 @@
     $("codesCatFilter").addEventListener("change", renderCodesLibrary);
 
     $("exportCodesBtn").addEventListener("click", () => {
-      const payload = JSON.stringify({ version: 2, buildCodes: state.buildCodes }, null, 2);
+      const payload = JSON.stringify({ version: 3, buildCodes: state.buildCodes }, null, 2);
       const blob = new Blob([payload], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#080c12" />
-  <title>三角洲行动 · 普通三四套随机出装器 · Powered by Gemini</title>
+  <title>三角洲行动 · 普通三四套转盘出装器 · Powered by Gemini</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -25,9 +25,9 @@
             <span class="gemini-star">✦</span>
             <span>由 Gemini 制作 · Crafted by Gemini</span>
           </div>
-          <h1>三角洲行动 · 战术随机出装器</h1>
-          <p class="subtitle">烽火地带普通模式（大坝 / 长弓 / AZ3）· 唯一三套 + 全四套（无自闭头）</p>
-          <div class="gemini-quote" id="geminiQuote">「已剔除自闭头和一二级甲，放心起装！」</div>
+          <h1>三角洲行动 · 战术转盘出装器</h1>
+          <p class="subtitle">烽火地带普通模式（大坝 / 长弓 / AZ3）· 唯一三套 + 全四套（无自闭头）· 官方实装图</p>
+          <div class="gemini-quote" id="geminiQuote">「已全部换上官方实装原图，点击下方启动战术转盘！」</div>
         </div>
       </div>
 
@@ -42,7 +42,7 @@
 
         <nav class="tabs" role="tablist">
           <button class="tab-btn active" data-tab="draw" role="tab" aria-selected="true">
-            随机出装
+            转盘出装
           </button>
           <button class="tab-btn" data-tab="codes" role="tab" aria-selected="false">
             改枪码库 <span id="codeCountBadge" class="badge">0</span>
@@ -68,12 +68,10 @@
             <button id="selectAllCatsBtn" class="btn btn-ghost btn-xs" type="button">全选4类</button>
           </div>
         </div>
-        <div class="weapon-cat-grid" id="weaponCategoryBar">
-          <!-- Populated by app.js: 步枪 / 连发狙 / 单发狙 / 机枪 -->
-        </div>
+        <div class="weapon-cat-grid" id="weaponCategoryBar"></div>
       </section>
 
-      <!-- Control Bar: No-repeat pool status & tier settings -->
+      <!-- Control Bar: No-repeat pool status & roulette sound -->
       <section class="panel control-panel">
         <div class="control-row">
           <div class="toggle-group">
@@ -83,6 +81,14 @@
               <span class="switch-text">
                 <strong>不重复机制</strong>
                 <small>随到过一次不再重复</small>
+              </span>
+            </label>
+            <label class="switch-label" title="转盘滚动时的清脆机械音效">
+              <input type="checkbox" id="soundToggle" checked />
+              <span class="switch-slider"></span>
+              <span class="switch-text">
+                <strong>转盘音效</strong>
+                <small>机械拨片声</small>
               </span>
             </label>
           </div>
@@ -134,12 +140,17 @@
         </div>
       </section>
 
-      <!-- Result Cards Grid (ALL with visual images!) -->
+      <!-- Result Cards Grid (ALL with Official Images + Built-in Roulette Reel Viewport!) -->
       <section class="results-grid" aria-live="polite">
         <!-- Map Card -->
         <article class="result-card card-map" data-slot="map">
-          <div class="card-media">
-            <img id="resMapImg" src="assets/map-dam.jpg" alt="地图预览" class="card-img is-placeholder" />
+          <div class="card-media media-map">
+            <img id="resMapImg" src="assets/official/map-dam.png" alt="地图官方图" class="card-img img-cover is-placeholder" />
+            <!-- Roulette Overlay -->
+            <div class="roulette-stage hidden" id="roulette-map">
+              <div class="roulette-pointer"></div>
+              <div class="roulette-track" id="track-map"></div>
+            </div>
             <div class="card-media-overlay"></div>
             <div class="card-head-overlay">
               <span class="slot-tag">部署地图 · 普通</span>
@@ -150,7 +161,7 @@
                     <path d="M7 11V7a5 5 0 0 1 9.9-1" />
                   </svg>
                 </button>
-                <button class="icon-btn reroll-btn" data-reroll="map" title="单独重随地图">
+                <button class="icon-btn reroll-btn" data-reroll="map" title="单独转盘重随地图">
                   <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                     <path d="M3 3v5h5" />
@@ -174,8 +185,12 @@
 
         <!-- Helmet Card -->
         <article class="result-card card-helmet" data-slot="helmet">
-          <div class="card-media">
-            <img id="resHelmetImg" src="assets/helmet-t4.jpg" alt="头盔预览" class="card-img is-placeholder" />
+          <div class="card-media media-item">
+            <img id="resHelmetImg" src="assets/official/h_dich_train.png" alt="头盔官方图" class="card-img img-contain is-placeholder" />
+            <div class="roulette-stage hidden" id="roulette-helmet">
+              <div class="roulette-pointer"></div>
+              <div class="roulette-track" id="track-helmet"></div>
+            </div>
             <div class="card-media-overlay"></div>
             <div class="card-head-overlay">
               <span class="slot-tag">防弹头盔 · 三/四套</span>
@@ -186,7 +201,7 @@
                     <path d="M7 11V7a5 5 0 0 1 9.9-1" />
                   </svg>
                 </button>
-                <button class="icon-btn reroll-btn" data-reroll="helmet" title="单独重随头盔">
+                <button class="icon-btn reroll-btn" data-reroll="helmet" title="单独转盘重随头盔">
                   <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                     <path d="M3 3v5h5" />
@@ -210,8 +225,12 @@
 
         <!-- Armor Card -->
         <article class="result-card card-armor" data-slot="armor">
-          <div class="card-media">
-            <img id="resArmorImg" src="assets/armor-t4.jpg" alt="护甲预览" class="card-img is-placeholder" />
+          <div class="card-media media-item">
+            <img id="resArmorImg" src="assets/official/a_mk2.png" alt="护甲官方图" class="card-img img-contain is-placeholder" />
+            <div class="roulette-stage hidden" id="roulette-armor">
+              <div class="roulette-pointer"></div>
+              <div class="roulette-track" id="track-armor"></div>
+            </div>
             <div class="card-media-overlay"></div>
             <div class="card-head-overlay">
               <span class="slot-tag">防弹护甲 · 三/四套</span>
@@ -222,7 +241,7 @@
                     <path d="M7 11V7a5 5 0 0 1 9.9-1" />
                   </svg>
                 </button>
-                <button class="icon-btn reroll-btn" data-reroll="armor" title="单独重随护甲">
+                <button class="icon-btn reroll-btn" data-reroll="armor" title="单独转盘重随护甲">
                   <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                     <path d="M3 3v5h5" />
@@ -236,7 +255,7 @@
           </div>
           <div class="card-content">
             <div class="result-main" id="resArmorName">待随机</div>
-            <div class="result-sub" id="resArmorMeta">射手战术背心 + 全四级甲</div>
+            <div class="result-sub" id="resArmorMeta">射手战术背心 + 全五款四级甲</div>
             <div class="card-foot">
               <span class="tier-pill" id="resArmorTier">未抽取</span>
               <span class="pool-mini" id="poolArmorMini"></span>
@@ -244,14 +263,18 @@
           </div>
         </article>
 
-        <!-- Weapon Card (Featured Split Visual Layout) -->
+        <!-- Weapon Card (Featured Split Visual Layout with Wide Roulette Strip!) -->
         <article class="result-card card-weapon" data-slot="weapon">
           <div class="weapon-layout">
-            <div class="weapon-media">
-              <img id="resWeaponImg" src="assets/weapon-ar.jpg" alt="武器预览" class="card-img is-placeholder" />
+            <div class="weapon-media media-item">
+              <img id="resWeaponImg" src="assets/official/w_m4a1.png" alt="武器官方图" class="card-img img-contain img-weapon is-placeholder" />
+              <div class="roulette-stage roulette-wide hidden" id="roulette-weapon">
+                <div class="roulette-pointer"></div>
+                <div class="roulette-track" id="track-weapon"></div>
+              </div>
               <div class="card-media-overlay"></div>
               <div class="card-head-overlay">
-                <span class="slot-tag">主武器配置</span>
+                <span class="slot-tag">主武器 · 官方实装图</span>
                 <div class="card-tools">
                   <button class="icon-btn lock-btn" data-lock="weapon" title="锁定/解锁武器">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -259,7 +282,7 @@
                       <path d="M7 11V7a5 5 0 0 1 9.9-1" />
                     </svg>
                   </button>
-                  <button class="icon-btn reroll-btn" data-reroll="weapon" title="单独重随武器">
+                  <button class="icon-btn reroll-btn" data-reroll="weapon" title="单独转盘重随武器">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                       <path d="M3 3v5h5" />
@@ -276,7 +299,7 @@
               <div class="weapon-title-row">
                 <div>
                   <div class="result-main weapon-name" id="resWeaponName">待随机</div>
-                  <div class="result-sub" id="resWeaponMeta">点击下方按钮一键生成战术出装</div>
+                  <div class="result-sub" id="resWeaponMeta">点击下方按钮启动战术转盘，依次落锁地图、头盔、护甲与主武器</div>
                 </div>
                 <span class="tier-pill weapon-cat-pill" id="resWeaponCat">未抽取</span>
               </div>
@@ -293,7 +316,7 @@
               </div>
 
               <div class="card-foot">
-                <span class="muted-xs">已启用四类武器自由筛选</span>
+                <span class="muted-xs">转盘将依次减速定格（约 4.5 秒）</span>
                 <span class="pool-mini" id="poolWeaponMini"></span>
               </div>
             </div>
@@ -304,15 +327,12 @@
       <!-- Primary Action Bar -->
       <section class="action-bar">
         <button id="rollAllBtn" class="btn btn-primary btn-hero">
-          <svg class="icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <rect x="3" y="3" width="18" height="18" rx="3" />
-            <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" />
-            <circle cx="15.5" cy="8.5" r="1.5" fill="currentColor" />
-            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-            <circle cx="8.5" cy="15.5" r="1.5" fill="currentColor" />
-            <circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" />
+          <svg class="icon-lg spin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+            <circle cx="12" cy="12" r="2.5" fill="currentColor" />
           </svg>
-          <span>一键随机头甲枪 + 地图</span>
+          <span id="rollBtnLabel">启动战术转盘 · 随机头甲枪 + 地图</span>
           <kbd class="kbd-hint">Space</kbd>
         </button>
 
