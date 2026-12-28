@@ -3,150 +3,138 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#080c12" />
-  <title>三角洲行动 · 普通三四套转盘出装器 · Powered by Gemini</title>
+  <meta name="theme-color" content="#0b0d10" />
+  <title>三角洲行动 · 烽火地带出装终端 · Crafted by Gemini</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="bg-grid" aria-hidden="true"></div>
-  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
-  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+  <div class="tactical-bg" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <!-- Hero Showcase Banner: Anime Gemini Mascot + Hakimi Meme + Crafted by Gemini Badge -->
-    <header class="hero-banner">
-      <div class="hero-left">
-        <div class="mascot-frame" title="二次元 Gemini 战术看板娘">
-          <img src="assets/gemini-mascot.jpg" alt="Gemini 战术看板娘" class="mascot-img" />
-          <span class="mascot-spark">✦</span>
+    <!-- Compact Tactical Topbar (No oversized AI hero!) -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="mascot-badge" title="二次元 Gemini 战术看板娘">
+          <img src="assets/gemini-mascot.jpg" alt="Gemini 看板娘" class="mascot-thumb" />
         </div>
-        <div class="hero-info">
-          <div class="gemini-credit-pill">
-            <span class="gemini-star">✦</span>
-            <span>由 Gemini 制作 · Crafted by Gemini</span>
+        <div class="brand-meta">
+          <div class="brand-line">
+            <h1>三角洲行动 · 出装终端</h1>
+            <span class="gemini-tag">✦ BY GEMINI</span>
           </div>
-          <h1>三角洲行动 · 战术转盘出装器</h1>
-          <p class="subtitle">烽火地带普通模式（大坝 / 长弓 / AZ3）· 唯一三套 + 全四套（无自闭头）· 官方实装图</p>
-          <div class="gemini-quote" id="geminiQuote">「已全部换上官方实装原图，点击下方启动战术转盘！」</div>
+          <p class="brand-sub">普通模式（大坝 / 长弓 / AZ3）· 唯一三套 + 全四套 · 官方实装图</p>
         </div>
       </div>
 
-      <div class="hero-right">
-        <button class="hakimi-card" id="hakimiBtn" type="button" title="点击吸一口哈基米欧气">
-          <img src="assets/hakimi-tactical.jpg" alt="战术哈基米猫猫" class="hakimi-img" />
-          <div class="hakimi-meta">
-            <span class="hakimi-tag">战术哈基米 · 点我吸欧气</span>
-            <small>戴听力头捧砖，保佑大红撤离</small>
-          </div>
+      <div class="topbar-right">
+        <!-- Real-Time Squad Sync Pill -->
+        <div class="sync-widget" id="syncWidget">
+          <span class="sync-dot" id="syncDot"></span>
+          <span class="sync-text" id="syncStatusText">联机中...</span>
+          <button id="copyRoomLinkBtn" class="sync-btn" type="button" title="复制邀请链接发给队友，实时同步转盘">邀请</button>
+          <button id="switchRoomBtn" class="sync-btn" type="button" title="切换或新建小队房间号">换房</button>
+        </div>
+
+        <!-- Compact Hakimi Charm -->
+        <button class="hakimi-pill" id="hakimiBtn" type="button" title="点击吸一口哈基米欧气">
+          <img src="assets/hakimi-tactical.jpg" alt="哈基米" class="hakimi-thumb" />
+          <span>哈基米护体</span>
         </button>
 
+        <!-- Clean Segmented Tabs -->
         <nav class="tabs" role="tablist">
-          <button class="tab-btn active" data-tab="draw" role="tab" aria-selected="true">
-            转盘出装
-          </button>
+          <button class="tab-btn active" data-tab="draw" role="tab" aria-selected="true">转盘</button>
           <button class="tab-btn" data-tab="codes" role="tab" aria-selected="false">
-            改枪码库 <span id="codeCountBadge" class="badge">0</span>
+            改枪码 <span id="codeCountBadge" class="badge">0</span>
           </button>
           <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">
-            去重池 / 记录 <span id="historyCountBadge" class="badge">0</span>
+            去重池 <span id="historyCountBadge" class="badge">0</span>
           </button>
         </nav>
       </div>
     </header>
 
-    <!-- Main Tab 1: Randomizer -->
+    <!-- Main Tab 1: Tactical Roulette -->
     <main id="tab-draw" class="tab-panel active">
-      <!-- Prominent Weapon Category Multi-Select Bar -->
-      <section class="panel weapon-picker-panel">
-        <div class="picker-top">
-          <div class="picker-title-wrap">
-            <span class="section-dot"></span>
-            <strong>武器类型自由组合</strong>
-            <small>可任意多选或单选（已排除霰弹枪、手枪）</small>
-          </div>
-          <div class="picker-quick-actions">
-            <button id="selectAllCatsBtn" class="btn btn-ghost btn-xs" type="button">全选4类</button>
-          </div>
-        </div>
-        <div class="weapon-cat-grid" id="weaponCategoryBar"></div>
-      </section>
+      <!-- Unified Command Console: Weapon Filters + Rules + PRIMARY ROLL BUTTON RIGHT HERE! -->
+      <section class="command-console">
+        <div class="console-top">
+          <!-- 4 Weapon Category Multi-Select -->
+          <div class="weapon-cat-group" id="weaponCategoryBar"></div>
 
-      <!-- Control Bar: No-repeat pool status & roulette sound -->
-      <section class="panel control-panel">
-        <div class="control-row">
-          <div class="toggle-group">
-            <label class="switch-label" title="开启后，已抽到过的项目在重置前不会再次出现">
+          <div class="console-toggles">
+            <label class="mini-switch" title="开启后，已抽到过的项目在重置前不会再次出现">
               <input type="checkbox" id="noRepeatToggle" checked />
-              <span class="switch-slider"></span>
-              <span class="switch-text">
-                <strong>不重复机制</strong>
-                <small>随到过一次不再重复</small>
-              </span>
+              <span class="mini-slider"></span>
+              <span>不重复</span>
             </label>
-            <label class="switch-label" title="转盘滚动时的清脆机械音效">
+            <label class="mini-switch" title="转盘机械拨片音效">
               <input type="checkbox" id="soundToggle" checked />
-              <span class="switch-slider"></span>
-              <span class="switch-text">
-                <strong>转盘音效</strong>
-                <small>机械拨片声</small>
-              </span>
+              <span class="mini-slider"></span>
+              <span>音效</span>
             </label>
-          </div>
-
-          <div class="pool-pills" id="poolStats"></div>
-
-          <div class="control-actions">
-            <button id="resetAllPoolBtn" class="btn btn-outline btn-sm" title="刷新所有不重复池子">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                <path d="M3 3v5h5" />
-              </svg>
-              刷新重置池子
-            </button>
-            <button id="toggleFilterBtn" class="btn btn-ghost btn-sm" aria-expanded="false">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-              </svg>
-              高级规则
-            </button>
+            <button id="selectAllCatsBtn" class="btn-cmd" type="button">全选4类</button>
+            <button id="resetAllPoolBtn" class="btn-cmd" type="button" title="刷新重置不重复池">重置池</button>
+            <button id="toggleFilterBtn" class="btn-cmd" type="button" aria-expanded="false">高级</button>
           </div>
         </div>
 
-        <!-- Collapsible Filter Drawer -->
+        <!-- Collapsible Advanced Rules -->
         <div id="filterDrawer" class="filter-drawer hidden">
-          <div class="filter-grid">
-            <div class="filter-block">
-              <div class="filter-title">头甲套装池（仅唯一三套 + 全四套，无自闭头、无胸挂）</div>
+          <div class="filter-row">
+            <div class="filter-group">
+              <span class="filter-label">头甲等级</span>
               <div class="chip-group" id="tierFilters"></div>
               <label class="inline-check">
                 <input type="checkbox" id="matchTierToggle" />
-                <span>头甲同级（MC201 配射手甲；四级头配四级甲）</span>
+                <span>头甲同级</span>
               </label>
             </div>
-            <div class="filter-block">
-              <div class="filter-title">不重复机制生效范围</div>
+            <div class="filter-group">
+              <span class="filter-label">去重范围</span>
               <div class="chip-group" id="noRepeatScopeFilters">
-                <label class="chip-check"><input type="checkbox" data-scope="weapon" checked /><span>枪械去重</span></label>
-                <label class="chip-check"><input type="checkbox" data-scope="helmet" checked /><span>头盔去重</span></label>
-                <label class="chip-check"><input type="checkbox" data-scope="armor" checked /><span>护甲去重</span></label>
-                <label class="chip-check"><input type="checkbox" data-scope="map" checked /><span>地图去重</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="weapon" checked /><span>枪械</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="helmet" checked /><span>头盔</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="armor" checked /><span>护甲</span></label>
+                <label class="chip-check"><input type="checkbox" data-scope="map" checked /><span>地图</span></label>
               </div>
               <label class="inline-check">
                 <input type="checkbox" id="autoResetMapToggle" checked />
-                <span>地图抽完 3 张后自动刷新地图池</span>
+                <span>地图满3轮自动刷新</span>
               </label>
             </div>
           </div>
         </div>
+
+        <!-- Primary Roll Action Strip: Directly below rules — ZERO SCROLLING! -->
+        <div class="console-action-strip">
+          <button id="rollAllBtn" class="btn-roll-main" type="button">
+            <svg class="spin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+              <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+            </svg>
+            <span id="rollBtnLabel">启动战术转盘 · 随机头甲枪 + 地图</span>
+            <kbd class="kbd">Space</kbd>
+          </button>
+
+          <button id="copyLoadoutBtn" class="btn-secondary-cmd" type="button" disabled>
+            复制出装
+          </button>
+
+          <div class="pool-readout" id="poolStats"></div>
+        </div>
       </section>
 
-      <!-- Result Cards Grid (ALL with Official Images + Built-in Roulette Reel Viewport!) -->
+      <!-- Exhausted Pool Banner -->
+      <div id="exhaustedBanner" class="exhausted-banner hidden"></div>
+
+      <!-- 4-Card Tactical Loadout Grid -->
       <section class="results-grid" aria-live="polite">
         <!-- Map Card -->
         <article class="result-card card-map" data-slot="map">
           <div class="card-media media-map">
             <img id="resMapImg" src="assets/official/map-dam.png" alt="地图官方图" class="card-img img-cover is-placeholder" />
-            <!-- Roulette Overlay -->
             <div class="roulette-stage hidden" id="roulette-map">
               <div class="roulette-pointer"></div>
               <div class="roulette-track" id="track-map"></div>
@@ -263,7 +251,7 @@
           </div>
         </article>
 
-        <!-- Weapon Card (Featured Split Visual Layout with Wide Roulette Strip!) -->
+        <!-- Weapon Card (Featured Split Armory Showcase) -->
         <article class="result-card card-weapon" data-slot="weapon">
           <div class="weapon-layout">
             <div class="weapon-media media-item">
@@ -299,54 +287,30 @@
               <div class="weapon-title-row">
                 <div>
                   <div class="result-main weapon-name" id="resWeaponName">待随机</div>
-                  <div class="result-sub" id="resWeaponMeta">点击下方按钮启动战术转盘，依次落锁地图、头盔、护甲与主武器</div>
+                  <div class="result-sub" id="resWeaponMeta">小队成员打开同一房间链接后，点击上方按钮即可全员实时同步转盘</div>
                 </div>
                 <span class="tier-pill weapon-cat-pill" id="resWeaponCat">未抽取</span>
               </div>
 
-              <!-- Weapon Build Codes Inline Area -->
+              <!-- 6-Slot Gunsmith Codes -->
               <div class="weapon-codes-box" id="resWeaponCodesBox">
                 <div class="weapon-codes-header">
                   <span>该枪已存改枪码 <strong id="resWeaponCodeQuota" class="quota-pill">0/6</strong></span>
                   <button id="quickAddCodeBtn" class="btn-link hidden">+ 新增一条（最多6个）</button>
                 </div>
                 <div id="resWeaponCodesList" class="weapon-codes-list">
-                  <div class="empty-inline">抽到武器后，这里会自动展示你和队友保存的所有改枪码（每把枪最多 6 个），按备注一眼区分、一键复制。</div>
+                  <div class="empty-inline">抽到武器后，这里会展示全队保存的改枪码（每把枪最多 6 个），按备注区分、一键复制。</div>
                 </div>
               </div>
 
               <div class="card-foot">
-                <span class="muted-xs">转盘将依次减速定格（约 4.5 秒）</span>
+                <span class="muted-xs" id="geminiQuote">✦ 由 Gemini 制作 · 祝各位干员把把大红</span>
                 <span class="pool-mini" id="poolWeaponMini"></span>
               </div>
             </div>
           </div>
         </article>
       </section>
-
-      <!-- Primary Action Bar -->
-      <section class="action-bar">
-        <button id="rollAllBtn" class="btn btn-primary btn-hero">
-          <svg class="icon-lg spin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
-            <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-          </svg>
-          <span id="rollBtnLabel">启动战术转盘 · 随机头甲枪 + 地图</span>
-          <kbd class="kbd-hint">Space</kbd>
-        </button>
-
-        <button id="copyLoadoutBtn" class="btn btn-secondary" disabled>
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-          复制本局出装文本
-        </button>
-      </section>
-
-      <!-- Exhausted Pool Banner -->
-      <div id="exhaustedBanner" class="exhausted-banner hidden"></div>
     </main>
 
     <!-- Main Tab 2: Build Codes Library -->
@@ -354,12 +318,13 @@
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2>我的改枪码库（每把枪最多存 6 个）</h2>
-            <p class="muted">无需登录，直接保存在本地。每把枪支持存最多 6 套不同方案，加上玩家/方案备注，和朋友一起用互不覆盖、互不冲突。</p>
+            <h2>改枪码库（每把枪最多 6 槽位）</h2>
+            <p class="muted">无需登录，本地持久保存并支持同步到当前小队房间。每把枪支持存 6 套不同备注的改枪码，多人共用不覆盖。</p>
           </div>
           <div class="panel-actions">
-            <button id="exportCodesBtn" class="btn btn-outline btn-sm">导出备份</button>
-            <label class="btn btn-outline btn-sm file-btn">
+            <button id="syncCodesBtn" class="btn-cmd" type="button">同步码库给小队</button>
+            <button id="exportCodesBtn" class="btn-cmd" type="button">导出备份</button>
+            <label class="btn-cmd file-btn">
               导入备份
               <input type="file" id="importCodesInput" accept=".json" hidden />
             </label>
@@ -372,20 +337,20 @@
             <select id="codeWeaponSelect" required></select>
           </div>
           <div class="form-field">
-            <label for="codeLabelInput">备注（建议写名字 + 方案，方便多人区分）</label>
+            <label for="codeLabelInput">备注（建议写玩家名 + 方案）</label>
             <input type="text" id="codeLabelInput" placeholder="例如：阿明-四套半改 / 小王-满改稳压" maxlength="32" required />
           </div>
           <div class="form-field form-field-wide">
-            <label for="codeValueInput">改枪码（直接粘贴游戏内分享码）</label>
-            <input type="text" id="codeValueInput" placeholder="粘贴改枪码，例如：M4A1突击步枪-烽火地带-6F8A..." required />
+            <label for="codeValueInput">改枪码</label>
+            <input type="text" id="codeValueInput" placeholder="直接粘贴游戏内导出的改枪分享码..." required />
           </div>
           <div class="form-submit">
-            <button type="submit" id="saveCodeSubmitBtn" class="btn btn-primary">保存到该枪槽位</button>
+            <button type="submit" id="saveCodeSubmitBtn" class="btn-roll-main btn-sm-primary">保存到该枪槽位</button>
           </div>
         </form>
 
         <div class="codes-toolbar">
-          <input type="search" id="codesSearchInput" class="search-input" placeholder="搜索枪名、备注或改枪码..." />
+          <input type="search" id="codesSearchInput" class="search-input" placeholder="搜索枪名、玩家备注或改枪码..." />
           <select id="codesCatFilter" class="select-sm">
             <option value="all">全部分类</option>
             <option value="ar">步枪</option>
@@ -404,12 +369,12 @@
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2>本轮已随到记录 & 去重池管理</h2>
-            <p class="muted">开启「不重复机制」时，下方已抽取过的武器/装备不会再被随到，可单独放回池中或一键重置。</p>
+            <h2>去重池 & 抽取记录</h2>
+            <p class="muted">开启「不重复」后，已随到的武器/装备不会再出现，可单项放回或一键重置（重置将同步给小队）。</p>
           </div>
           <div class="panel-actions">
-            <button id="resetPoolFromHistoryBtn" class="btn btn-outline btn-sm">重置去重池</button>
-            <button id="clearHistoryBtn" class="btn btn-danger-outline btn-sm">清空历史记录</button>
+            <button id="resetPoolFromHistoryBtn" class="btn-cmd" type="button">重置全部去重池</button>
+            <button id="clearHistoryBtn" class="btn-cmd btn-danger" type="button">清空历史记录</button>
           </div>
         </div>
 
@@ -419,12 +384,6 @@
         <div id="historyList" class="history-list"></div>
       </section>
     </main>
-
-    <!-- Footer Credit -->
-    <footer class="site-footer">
-      <span class="gemini-star">✦</span>
-      <span>由 <strong>Gemini</strong> 驱动设计与制作 · 祝各位干员把把大红，顺利撤离</span>
-    </footer>
   </div>
 
   <!-- Quick Add Code Modal -->
@@ -432,7 +391,7 @@
     <div class="modal-backdrop" data-close-modal></div>
     <div class="modal-card">
       <div class="modal-head">
-        <h3 id="quickModalTitle">添加改枪码</h3>
+        <h3 id="quickModalTitle">新增改枪码</h3>
         <button class="icon-btn" data-close-modal aria-label="关闭">✕</button>
       </div>
       <form id="quickModalForm" class="modal-body">
@@ -450,8 +409,8 @@
           <textarea id="quickCodeValue" rows="3" placeholder="粘贴游戏内导出的改枪码" required></textarea>
         </div>
         <div class="modal-foot">
-          <button type="button" class="btn btn-ghost" data-close-modal>取消</button>
-          <button type="submit" class="btn btn-primary">保存</button>
+          <button type="button" class="btn-cmd" data-close-modal>取消</button>
+          <button type="submit" class="btn-roll-main btn-sm-primary">保存</button>
         </div>
       </form>
     </div>
@@ -461,6 +420,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="data.js"></script>
+  <script src="sync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

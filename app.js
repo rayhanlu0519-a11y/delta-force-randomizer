@@ -26,6 +26,9 @@
   let toastTimer = null;
   let audioCtx = null;
 
+  // Real-time Squad Sync instance
+  const sync = new window.SquadSync();
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -75,7 +78,7 @@
   const byId = (arr, id) => arr.find((item) => item.id === id) || null;
   const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-  // Web Audio Synthesizer for Roulette Mechanical Ticks & Lock-in Chime
+  // Web Audio Mechanical Ticks
   function getAudioCtx() {
     if (!state.settings.sound) return null;
     try {
@@ -83,9 +86,7 @@
         const Ctx = window.AudioContext || window.webkitAudioContext;
         if (Ctx) audioCtx = new Ctx();
       }
-      if (audioCtx && audioCtx.state === "suspended") {
-        audioCtx.resume();
-      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
       return audioCtx;
     } catch {
       return null;
@@ -100,7 +101,7 @@
     osc.type = "triangle";
     osc.frequency.setValueAtTime(pitch, ctx.currentTime);
     osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.032);
-    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.setValueAtTime(0.055, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -118,7 +119,7 @@
       osc.type = "sine";
       const t = ctx.currentTime + idx * 0.055;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.09, t);
+      gain.gain.setValueAtTime(0.085, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -165,12 +166,8 @@
 
   function getAvailablePool(slot, tierConstraint = null) {
     let eligible = getEligibleList(slot);
-    if (tierConstraint !== null) {
-      eligible = eligible.filter((item) => item.tier === tierConstraint);
-    }
-    if (!state.settings.noRepeat || !state.settings.noRepeatScope[slot]) {
-      return eligible;
-    }
+    if (tierConstraint !== null) eligible = eligible.filter((item) => item.tier === tierConstraint);
+    if (!state.settings.noRepeat || !state.settings.noRepeatScope[slot]) return eligible;
     const usedSet = new Set(state.used[slot]);
     return eligible.filter((item) => !usedSet.has(item.id));
   }
@@ -178,23 +175,24 @@
   function markUsed(slot, item) {
     if (!item) return;
     if (state.settings.noRepeat && state.settings.noRepeatScope[slot]) {
-      if (!state.used[slot].includes(item.id)) {
-        state.used[slot].push(item.id);
-      }
+      if (!state.used[slot].includes(item.id)) state.used[slot].push(item.id);
     }
   }
 
-  function resetPool(slot = "all") {
+  function resetPool(slot = "all", broadcast = true) {
     if (slot === "all") {
       state.used = { weapon: [], helmet: [], armor: [], map: [] };
-      showToast("已刷新重置所有去重池！");
+      showToast(broadcast ? "已刷新重置所有去重池（已同步小队）" : "队友已刷新重置去重池");
     } else {
       state.used[slot] = [];
       const names = { weapon: "枪械", helmet: "头盔", armor: "护甲", map: "地图" };
-      showToast(`已刷新重置${names[slot]}池！`);
+      showToast(broadcast ? `已刷新重置${names[slot]}池` : `队友已重置${names[slot]}池`);
     }
     saveState();
     renderAll();
+    if (broadcast) {
+      sync.send({ type: "RESET_POOL", slot });
+    }
   }
 
   // === EXTENDED TACTICAL ROULETTE ANIMATION ===
@@ -204,15 +202,15 @@
       const track = $(`track-${slot}`);
       const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
       const eligible = getEligibleList(slot);
+      const fallbackPool = eligible.length > 0 ? eligible : slot === "map" ? DATA.maps : slot === "helmet" ? DATA.helmets : slot === "armor" ? DATA.armors : DATA.weapons;
 
       const tileWidth = slot === "weapon" ? 168 : 144;
       const totalTiles = slot === "weapon" ? 38 : 30;
       const winnerIndex = totalTiles - 5;
 
-      // Build strip of real official item tiles with the winner placed precisely at winnerIndex
       const tiles = [];
       for (let i = 0; i < totalTiles; i++) {
-        const item = i === winnerIndex ? winner : pickRandom(eligible);
+        const item = i === winnerIndex ? winner : pickRandom(fallbackPool);
         const color =
           slot === "map"
             ? "var(--accent)"
@@ -235,23 +233,19 @@
       stage.classList.remove("hidden");
       card.classList.add("is-spinning");
 
-      // Show "滚动中..." status on card text while wheel spins
       if (slot === "map") $("resMapName").textContent = "转盘锁定中...";
       if (slot === "helmet") $("resHelmetName").textContent = "转盘锁定中...";
       if (slot === "armor") $("resArmorName").textContent = "转盘锁定中...";
       if (slot === "weapon") $("resWeaponName").textContent = "转盘锁定中...";
 
-      // Compute exact target offset so winner tile lands dead-center under the laser pointer
       const stageWidth = stage.clientWidth || 320;
-      const jitter = (Math.random() - 0.5) * (tileWidth * 0.32);
+      const jitter = (Math.random() - 0.5) * (tileWidth * 0.28);
       const targetX = winnerIndex * tileWidth + tileWidth / 2 - stageWidth / 2 + jitter;
 
-      // Force reflow before starting smooth cubic-bezier deceleration
       void track.offsetWidth;
       track.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.88, 0.14, 1)`;
       track.style.transform = `translate3d(-${targetX}px, 0, 0)`;
 
-      // Schedule decelerating mechanical ticks synced to the spin
       if (isFinal) {
         let elapsed = 0;
         let gap = 58;
@@ -266,7 +260,6 @@
       }
 
       setTimeout(() => {
-        // Hold briefly on landed tile so user clearly sees the pointer stop on the winner
         playLockChime(isFinal);
         state.current[slot] = winner.id;
         markUsed(slot, winner);
@@ -282,6 +275,44 @@
         }, 420);
       }, durationMs);
     });
+  }
+
+  async function executeRollAnimation(pickedBySlot, durationMap, fromRemote = false) {
+    if (isRolling) return;
+    isRolling = true;
+    const rollBtn = $("rollAllBtn");
+    const rollLabel = $("rollBtnLabel");
+    rollBtn.disabled = true;
+    rollBtn.classList.add("spinning");
+    rollLabel.textContent = fromRemote ? "队友已启动转盘 · 实时同步中..." : "战术转盘高速转动中...";
+
+    const activeSlots = Object.keys(pickedBySlot);
+    const maxDuration = Math.max(...activeSlots.map((s) => durationMap[s]));
+    const promises = activeSlots.map((slot) =>
+      spinSlotRoulette(slot, pickedBySlot[slot], durationMap[slot], durationMap[slot] === maxDuration)
+    );
+
+    await Promise.all(promises);
+
+    if (state.current.weapon || state.current.map) {
+      state.history.unshift({
+        time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        map: state.current.map,
+        helmet: state.current.helmet,
+        armor: state.current.armor,
+        weapon: state.current.weapon
+      });
+      if (state.history.length > 40) state.history.pop();
+    }
+
+    $("geminiQuote").textContent = `✦ ${pickRandom(DATA.geminiQuotes)}`;
+
+    isRolling = false;
+    rollBtn.disabled = false;
+    rollBtn.classList.remove("spinning");
+    rollLabel.textContent = "启动战术转盘 · 随机头甲枪 + 地图";
+    saveState();
+    renderAll();
   }
 
   async function rollSlots(slotsToRoll) {
@@ -302,7 +333,7 @@
       state.settings.autoResetMap
     ) {
       state.used.map = [];
-      showToast("3 张普通地图已全部轮换完毕，已自动刷新地图池");
+      showToast("3 张普通地图已轮换完毕，已自动刷新地图池");
     }
 
     const picked = {};
@@ -317,9 +348,7 @@
       }
 
       let pool = getAvailablePool(slot, tierConstraint);
-      if (pool.length === 0 && tierConstraint !== null) {
-        pool = getAvailablePool(slot, null);
-      }
+      if (pool.length === 0 && tierConstraint !== null) pool = getAvailablePool(slot, null);
 
       if (pool.length === 0) {
         exhausted.push(slot);
@@ -330,56 +359,148 @@
 
     if (exhausted.length > 0 && Object.keys(picked).length === 0) {
       renderExhaustedBanner(exhausted);
-      showToast("不重复池已抽空，请点击「刷新重置池子」");
+      showToast("不重复池已抽空，请点击「重置池」");
       return;
     }
 
-    isRolling = true;
-    const rollBtn = $("rollAllBtn");
-    const rollLabel = $("rollBtnLabel");
-    rollBtn.disabled = true;
-    rollBtn.classList.add("spinning");
-    rollLabel.textContent = "战术转盘高速转动中...";
-
-    // Staggered extended durations for dramatic sequential lock-in!
     const activeSlots = Object.keys(picked);
     const singleMode = activeSlots.length === 1;
     const durationMap = {
-      map: singleMode ? 2800 : 2500,
-      helmet: singleMode ? 2800 : 3150,
-      armor: singleMode ? 2800 : 3800,
-      weapon: singleMode ? 3200 : 4500
+      map: singleMode ? 2600 : 2400,
+      helmet: singleMode ? 2600 : 3050,
+      armor: singleMode ? 2600 : 3700,
+      weapon: singleMode ? 3000 : 4400
     };
 
-    const maxDuration = Math.max(...activeSlots.map((s) => durationMap[s]));
-    const promises = activeSlots.map((slot) =>
-      spinSlotRoulette(slot, picked[slot], durationMap[slot], durationMap[slot] === maxDuration)
-    );
+    // Broadcast ROLL event immediately so all connected friends spin in sync!
+    const pickedIds = {};
+    activeSlots.forEach((s) => (pickedIds[s] = picked[s].id));
+    sync.send({
+      type: "ROLL",
+      pickedIds,
+      durationMap,
+      settings: {
+        categories: state.settings.categories,
+        tiers: state.settings.tiers,
+        noRepeat: state.settings.noRepeat,
+        noRepeatScope: state.settings.noRepeatScope,
+        matchTier: state.settings.matchTier
+      }
+    });
 
-    await Promise.all(promises);
+    await executeRollAnimation(picked, durationMap, false);
+    if (exhausted.length > 0) renderExhaustedBanner(exhausted);
+  }
 
-    if (state.current.weapon || state.current.map) {
-      state.history.unshift({
-        time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-        map: state.current.map,
-        helmet: state.current.helmet,
-        armor: state.current.armor,
-        weapon: state.current.weapon
-      });
-      if (state.history.length > 40) state.history.pop();
-    }
+  // Handle incoming real-time squad messages
+  function setupSync() {
+    sync.onStatusChange = ({ status, roomId, onlineCount }) => {
+      const widget = $("syncWidget");
+      const text = $("syncStatusText");
+      widget.classList.toggle("is-online", status === "connected");
+      if (status === "connected") {
+        text.textContent = `房间 ${roomId} · ${onlineCount}人在线`;
+      } else if (status === "reconnecting") {
+        text.textContent = `房间 ${roomId} · 重连中...`;
+      } else {
+        text.textContent = `房间 ${roomId} · 连接中...`;
+      }
+    };
 
-    $("geminiQuote").textContent = `「${pickRandom(DATA.geminiQuotes)}」`;
+    sync.onMessage = async (msg) => {
+      if (msg.type === "HELLO") {
+        // Share current state with newly joined teammate
+        sync.send({
+          type: "STATE_SYNC",
+          current: state.current,
+          used: state.used,
+          settings: {
+            categories: state.settings.categories,
+            tiers: state.settings.tiers,
+            noRepeat: state.settings.noRepeat,
+            noRepeatScope: state.settings.noRepeatScope
+          }
+        });
+        return;
+      }
 
-    isRolling = false;
-    rollBtn.disabled = false;
-    rollBtn.classList.remove("spinning");
-    rollLabel.textContent = "启动战术转盘 · 随机头甲枪 + 地图";
-    saveState();
-    renderAll();
-    if (exhausted.length > 0) {
-      renderExhaustedBanner(exhausted);
-    }
+      if (msg.type === "STATE_SYNC") {
+        if (!isRolling && !state.current.weapon && msg.current?.weapon) {
+          state.current = { ...state.current, ...msg.current };
+          if (msg.used) state.used = { ...state.used, ...msg.used };
+          saveState();
+          renderAll();
+        }
+        return;
+      }
+
+      if (msg.type === "ROLL" && msg.pickedIds) {
+        if (msg.settings) {
+          state.settings.categories = { ...state.settings.categories, ...(msg.settings.categories || {}) };
+          state.settings.tiers = { ...state.settings.tiers, ...(msg.settings.tiers || {}) };
+          if (typeof msg.settings.noRepeat === "boolean") state.settings.noRepeat = msg.settings.noRepeat;
+          renderFilters();
+          renderWeaponCategoryBar();
+        }
+        // Switch user to draw tab if they want to see the live spin
+        const pickedBySlot = {};
+        if (msg.pickedIds.map) {
+          const item = byId(DATA.maps, msg.pickedIds.map);
+          if (item) pickedBySlot.map = item;
+        }
+        if (msg.pickedIds.helmet) {
+          const item = byId(DATA.helmets, msg.pickedIds.helmet);
+          if (item) pickedBySlot.helmet = item;
+        }
+        if (msg.pickedIds.armor) {
+          const item = byId(DATA.armors, msg.pickedIds.armor);
+          if (item) pickedBySlot.armor = item;
+        }
+        if (msg.pickedIds.weapon) {
+          const item = byId(DATA.weapons, msg.pickedIds.weapon);
+          if (item) pickedBySlot.weapon = item;
+        }
+
+        if (Object.keys(pickedBySlot).length > 0) {
+          showToast("队友启动了战术转盘，正在同步动画！");
+          await executeRollAnimation(pickedBySlot, msg.durationMap || { map: 2400, helmet: 3050, armor: 3700, weapon: 4400 }, true);
+        }
+        return;
+      }
+
+      if (msg.type === "RESET_POOL") {
+        resetPool(msg.slot || "all", false);
+        return;
+      }
+
+      if (msg.type === "SYNC_CODES" && Array.isArray(msg.buildCodes)) {
+        let added = 0;
+        const existingKeys = new Set(state.buildCodes.map((c) => `${c.weaponId}::${c.code}`));
+        msg.buildCodes.forEach((item) => {
+          const countForGun = state.buildCodes.filter((c) => c.weaponId === item.weaponId).length;
+          if (item.weaponId && item.code && countForGun < MAX_CODES_PER_WEAPON && !existingKeys.has(`${item.weaponId}::${item.code}`)) {
+            state.buildCodes.push({
+              id: "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
+              weaponId: item.weaponId,
+              label: item.label || "队友分享",
+              code: String(item.code).trim(),
+              createdAt: item.createdAt || Date.now()
+            });
+            existingKeys.add(`${item.weaponId}::${item.code}`);
+            added++;
+          }
+        });
+        if (added > 0) {
+          saveState();
+          renderCodesLibrary();
+          renderResults();
+          showToast(`已收到队友同步的 ${added} 条改枪码！`);
+        }
+      }
+    };
+
+    sync.connect();
+    window.addEventListener("beforeunload", () => sync.disconnect(true));
   }
 
   function renderExhaustedBanner(exhaustedSlots) {
@@ -391,11 +512,11 @@
     const labels = { weapon: "枪械", helmet: "头盔", armor: "护甲", map: "地图" };
     const names = exhaustedSlots.map((s) => labels[s]).join("、");
     banner.innerHTML = `
-      <span>⚠️ <strong>${names}</strong>的不重复池已全部抽完，刷新重置后可继续随机。</span>
-      <button class="btn btn-outline btn-sm" id="bannerResetBtn">立即重置全部池子</button>
+      <span>⚠️ <strong>${names}</strong>的不重复池已抽空，重置后可继续随机。</span>
+      <button class="btn-cmd" id="bannerResetBtn">立即重置全部池子</button>
     `;
     banner.classList.remove("hidden");
-    $("bannerResetBtn").addEventListener("click", () => resetPool("all"));
+    $("bannerResetBtn").addEventListener("click", () => resetPool("all", true));
   }
 
   function renderWeaponCategoryBar() {
@@ -411,10 +532,8 @@
             : totalInCat;
         return `
         <button type="button" class="cat-toggle-btn ${active ? "active" : ""}" data-cat-btn="${key}">
-          <span class="cat-toggle-left">
-            <span class="cat-check-box">${active ? "✓" : ""}</span>
-            <span class="cat-toggle-name">${info.label}</span>
-          </span>
+          <span class="cat-check-box">${active ? "✓" : ""}</span>
+          <span class="cat-toggle-name">${info.label}</span>
           <span class="cat-toggle-count">${availInCat}/${totalInCat}</span>
         </button>
       `;
@@ -426,7 +545,7 @@
         const cat = btn.dataset.catBtn;
         const currentActiveCount = Object.values(state.settings.categories).filter(Boolean).length;
         if (state.settings.categories[cat] && currentActiveCount <= 1) {
-          showToast("至少需要保留 1 种武器类型哦！");
+          showToast("至少需要保留 1 种武器类型");
           return;
         }
         state.settings.categories[cat] = !state.settings.categories[cat];
@@ -475,7 +594,7 @@
         helmetCard.style.setProperty("--card-accent", `var(--tier-${helmet.tier})`);
         helmetCard.querySelector(".card-media").style.setProperty(
           "--stage-glow",
-          helmet.tier === 3 ? "rgba(56, 189, 248, 0.22)" : "rgba(192, 132, 252, 0.24)"
+          helmet.tier === 3 ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)"
         );
       } else {
         $("resHelmetName").textContent = "待随机";
@@ -504,7 +623,7 @@
         armorCard.style.setProperty("--card-accent", `var(--tier-${armor.tier})`);
         armorCard.querySelector(".card-media").style.setProperty(
           "--stage-glow",
-          armor.tier === 3 ? "rgba(56, 189, 248, 0.22)" : "rgba(192, 132, 252, 0.24)"
+          armor.tier === 3 ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)"
         );
       } else {
         $("resArmorName").textContent = "待随机";
@@ -529,19 +648,19 @@
         weaponImg.src = weapon.img;
         weaponImg.classList.remove("is-placeholder");
         weaponCard.style.setProperty("--card-accent", "var(--accent)");
-        weaponCard.querySelector(".weapon-media").style.setProperty("--stage-glow", "rgba(0, 229, 153, 0.2)");
+        weaponCard.querySelector(".weapon-media").style.setProperty("--stage-glow", "rgba(15, 227, 140, 0.14)");
         quickBtn.classList.remove("hidden");
         renderInlineWeaponCodes(weapon.id);
       } else {
         $("resWeaponName").textContent = "待随机";
-        $("resWeaponMeta").textContent = "上方可自由勾选步枪 / 连发狙 / 单发狙 / 机枪的任意组合";
+        $("resWeaponMeta").textContent = "小队成员打开同一房间链接后，点击上方按钮即可全员实时同步转盘";
         $("resWeaponBadge").textContent = "步枪 / 连狙 / 栓狙 / 机枪";
         $("resWeaponCat").textContent = "未抽取";
         $("resWeaponCodeQuota").textContent = `0/${MAX_CODES_PER_WEAPON}`;
         $("resWeaponCodeQuota").classList.remove("is-full");
         weaponImg.classList.add("is-placeholder");
         quickBtn.classList.add("hidden");
-        $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会自动展示你和队友保存的所有改枪码（每把枪最多 ${MAX_CODES_PER_WEAPON} 个），按备注一眼区分、一键复制。</div>`;
+        $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会展示全队保存的改枪码（每把枪最多 ${MAX_CODES_PER_WEAPON} 个），按备注区分、一键复制。</div>`;
       }
     }
   }
@@ -556,7 +675,6 @@
       btn.classList.toggle("is-locked", locked);
       btn.title = locked ? "已锁定（点击解锁）" : "点击锁定此项";
     });
-
     $("copyLoadoutBtn").disabled = !(state.current.map || state.current.helmet || state.current.armor || state.current.weapon);
   }
 
@@ -568,12 +686,7 @@
 
     quotaEl.textContent = `${list.length}/${MAX_CODES_PER_WEAPON}`;
     quotaEl.classList.toggle("is-full", list.length >= MAX_CODES_PER_WEAPON);
-
-    if (list.length >= MAX_CODES_PER_WEAPON) {
-      quickBtn.textContent = "已满 6/6（去码库管理）";
-    } else {
-      quickBtn.textContent = `+ 新增一条（${list.length}/${MAX_CODES_PER_WEAPON}）`;
-    }
+    quickBtn.textContent = list.length >= MAX_CODES_PER_WEAPON ? "已满 6/6（去码库管理）" : `+ 新增一条（${list.length}/${MAX_CODES_PER_WEAPON}）`;
 
     if (list.length === 0) {
       container.innerHTML = `<div class="empty-inline">这把枪还没有存改枪码，点击右上角「+ 新增一条」可存最多 ${MAX_CODES_PER_WEAPON} 个不同备注的方案。</div>`;
@@ -590,7 +703,7 @@
           </span>
           <span class="inline-code-str">${escapeHtml(c.code)}</span>
         </div>
-        <button class="btn btn-outline btn-sm" data-copy-code="${c.id}">复制</button>
+        <button class="btn-cmd" data-copy-code="${c.id}">复制</button>
       </div>
     `
       )
@@ -606,10 +719,10 @@
 
   function renderPoolStats() {
     const slots = [
-      { key: "weapon", label: "枪械", miniId: "poolWeaponMini" },
-      { key: "helmet", label: "头盔", miniId: "poolHelmetMini" },
-      { key: "armor", label: "护甲", miniId: "poolArmorMini" },
-      { key: "map", label: "地图", miniId: "poolMapMini" }
+      { key: "weapon", label: "枪", miniId: "poolWeaponMini" },
+      { key: "helmet", label: "头", miniId: "poolHelmetMini" },
+      { key: "armor", label: "甲", miniId: "poolArmorMini" },
+      { key: "map", label: "图", miniId: "poolMapMini" }
     ];
 
     const pillsHtml = [];
@@ -620,14 +733,10 @@
       const avail = getAvailablePool(key).length;
       const isScoped = state.settings.noRepeat && state.settings.noRepeatScope[key];
       const isEmpty = isScoped && avail === 0 && total > 0;
-      if (isEmpty && !(key === "map" && state.settings.autoResetMap)) {
-        exhausted.push(key);
-      }
+      if (isEmpty && !(key === "map" && state.settings.autoResetMap)) exhausted.push(key);
 
       $(miniId).textContent = isScoped ? `剩余 ${avail}/${total}` : `池内 ${total}`;
-      pillsHtml.push(
-        `<span class="pool-pill ${isEmpty ? "empty" : ""}">${label} <strong>${avail}/${total}</strong></span>`
-      );
+      pillsHtml.push(`<span class="pool-pill ${isEmpty ? "empty" : ""}">${label} <strong>${avail}/${total}</strong></span>`);
     });
 
     $("poolStats").innerHTML = pillsHtml.join("");
@@ -723,13 +832,12 @@
     if (filtered.length === 0) {
       container.innerHTML = `<div class="empty-state">${
         state.buildCodes.length === 0
-          ? `还没有保存过改枪码。每把枪最多可保存 ${MAX_CODES_PER_WEAPON} 个不同备注的改枪码，和朋友共用也不会冲突。`
+          ? `还没有保存过改枪码。每把枪最多可存 ${MAX_CODES_PER_WEAPON} 个不同备注的改枪码，和朋友共用互不覆盖。`
           : "没有找到匹配的改枪码。"
       }</div>`;
       return;
     }
 
-    // Group by weapon so multiple friends' codes for the same gun are neatly organized
     const grouped = new Map();
     filtered.forEach((item) => {
       if (!grouped.has(item.weaponId)) grouped.set(item.weaponId, []);
@@ -748,14 +856,14 @@
             <div class="code-card-info">
               <div class="code-card-title">
                 <span class="inline-code-idx">#${idx + 1}</span>
-                <strong style="color:#fde68a">${escapeHtml(item.label || "未填备注")}</strong>
+                <strong style="color:#fde047">${escapeHtml(item.label || "未填备注")}</strong>
               </div>
               <div class="code-string">${escapeHtml(item.code)}</div>
             </div>
             <div class="code-card-actions">
-              <button class="btn btn-outline btn-sm" data-lib-copy="${item.id}">复制</button>
-              <button class="btn btn-ghost btn-sm" data-lib-edit="${item.id}">改备注</button>
-              <button class="btn btn-danger-outline btn-sm" data-lib-del="${item.id}">删除</button>
+              <button class="btn-cmd" data-lib-copy="${item.id}">复制</button>
+              <button class="btn-cmd" data-lib-edit="${item.id}">改备注</button>
+              <button class="btn-cmd btn-danger" data-lib-del="${item.id}">删除</button>
             </div>
           </div>
         `
@@ -861,12 +969,12 @@
     });
 
     poolsGrid.querySelectorAll("[data-reset-single]").forEach((btn) => {
-      btn.addEventListener("click", () => resetPool(btn.dataset.resetSingle));
+      btn.addEventListener("click", () => resetPool(btn.dataset.resetSingle, true));
     });
 
     const histEl = $("historyList");
     if (state.history.length === 0) {
-      histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「转盘出装」抽一局吧！</div>`;
+      histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「转盘」抽一局吧！</div>`;
       return;
     }
 
@@ -925,16 +1033,18 @@
       return false;
     }
 
-    state.buildCodes.unshift({
+    const entry = {
       id: "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
       weaponId,
       label: cleanLabel,
       code: trimmed,
       createdAt: Date.now()
-    });
+    };
+    state.buildCodes.unshift(entry);
     saveState();
     renderCodesLibrary();
     renderResults();
+    sync.send({ type: "SYNC_CODES", buildCodes: [entry] });
     showToast(`已保存「${cleanLabel}」(${existingForWeapon.length + 1}/${MAX_CODES_PER_WEAPON})`);
     return true;
   }
@@ -942,6 +1052,30 @@
   function bindEvents() {
     $("hakimiBtn").addEventListener("click", () => {
       showToast(pickRandom(DATA.hakimiBlessings));
+    });
+
+    $("copyRoomLinkBtn").addEventListener("click", () => {
+      copyText(sync.getShareUrl(), `已复制房间 ${sync.roomId} 邀请链接，发给队友即可实时同步！`);
+    });
+
+    $("switchRoomBtn").addEventListener("click", () => {
+      const next = window.prompt("输入新房间号（英文/数字，例如 SQUAD-01 或 6666）：", sync.roomId);
+      if (!next) return;
+      if (sync.switchRoom(next)) {
+        showToast(`已切换至房间 ${sync.roomId}`);
+      }
+    });
+
+    $("syncCodesBtn").addEventListener("click", () => {
+      if (state.buildCodes.length === 0) {
+        showToast("当前改枪码库为空");
+        return;
+      }
+      if (sync.send({ type: "SYNC_CODES", buildCodes: state.buildCodes })) {
+        showToast(`已将 ${state.buildCodes.length} 条改枪码同步给房间 ${sync.roomId} 的队友！`);
+      } else {
+        showToast("尚未连接到小队房间，请稍后再试");
+      }
     });
 
     $("selectAllCatsBtn").addEventListener("click", () => {
@@ -1011,7 +1145,7 @@
       saveState();
       renderWeaponCategoryBar();
       renderPoolStats();
-      showToast(e.target.checked ? "已开启不重复机制" : "已关闭不重复机制（可重复随到）");
+      showToast(e.target.checked ? "已开启不重复机制" : "已关闭不重复机制");
     });
 
     $("soundToggle").addEventListener("change", (e) => {
@@ -1046,8 +1180,8 @@
       $("toggleFilterBtn").setAttribute("aria-expanded", String(!hidden));
     });
 
-    $("resetAllPoolBtn").addEventListener("click", () => resetPool("all"));
-    $("resetPoolFromHistoryBtn").addEventListener("click", () => resetPool("all"));
+    $("resetAllPoolBtn").addEventListener("click", () => resetPool("all", true));
+    $("resetPoolFromHistoryBtn").addEventListener("click", () => resetPool("all", true));
     $("clearHistoryBtn").addEventListener("click", () => {
       state.history = [];
       saveState();
@@ -1069,9 +1203,7 @@
         `护甲：${armor ? `[${armor.tier}级] ${armor.name}` : "-"}`,
         `武器：${weapon ? weapon.name : "-"}`
       ];
-      if (codes.length > 0) {
-        lines.push(`改枪码：${codes[0].code}`);
-      }
+      if (codes.length > 0) lines.push(`改枪码(${codes[0].label})：${codes[0].code}`);
       copyText(lines.join("\n"), "本局出装已复制，可直接发给队友！");
     });
 
@@ -1113,11 +1245,12 @@
           const existingKeys = new Set(state.buildCodes.map((c) => `${c.weaponId}::${c.code}`));
           let added = 0;
           list.forEach((item) => {
-            if (item.weaponId && item.code && !existingKeys.has(`${item.weaponId}::${item.code}`)) {
+            const countForGun = state.buildCodes.filter((c) => c.weaponId === item.weaponId).length;
+            if (item.weaponId && item.code && countForGun < MAX_CODES_PER_WEAPON && !existingKeys.has(`${item.weaponId}::${item.code}`)) {
               state.buildCodes.push({
                 id: "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
                 weaponId: item.weaponId,
-                label: item.label || "",
+                label: item.label || "导入方案",
                 code: String(item.code).trim(),
                 createdAt: item.createdAt || Date.now()
               });
@@ -1168,4 +1301,5 @@
   renderFilters();
   bindEvents();
   renderAll();
+  setupSync();
 })();
