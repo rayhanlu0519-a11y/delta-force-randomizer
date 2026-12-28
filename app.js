@@ -1,6 +1,7 @@
 (function () {
   const DATA = window.DF_DATA;
-  const STORAGE_KEY = "df_randomizer_state_v1";
+  const STORAGE_KEY = "df_randomizer_state_v2";
+  const LEGACY_KEY = "df_randomizer_state_v1";
 
   const defaultState = {
     settings: {
@@ -8,7 +9,7 @@
       matchTier: false,
       autoResetMap: true,
       categories: { ar: true, dmr: true, sr: true, lmg: true },
-      tiers: { 1: true, 2: true, 3: true, 4: true },
+      tiers: { 3: true, 4: true },
       noRepeatScope: { weapon: true, helmet: true, armor: true, map: true }
     },
     used: {
@@ -29,9 +30,7 @@
       armor: null,
       map: null
     },
-    // buildCodes: [{ id, weaponId, label, code, createdAt }]
     buildCodes: [],
-    // history: [{ time, map, helmet, armor, weapon }]
     history: []
   };
 
@@ -42,22 +41,33 @@
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return structuredClone(defaultState);
-      const parsed = JSON.parse(raw);
-      return {
-        settings: {
-          ...defaultState.settings,
-          ...(parsed.settings || {}),
-          categories: { ...defaultState.settings.categories, ...(parsed.settings?.categories || {}) },
-          tiers: { ...defaultState.settings.tiers, ...(parsed.settings?.tiers || {}) },
-          noRepeatScope: { ...defaultState.settings.noRepeatScope, ...(parsed.settings?.noRepeatScope || {}) }
-        },
-        used: { ...defaultState.used, ...(parsed.used || {}) },
-        locks: { ...defaultState.locks, ...(parsed.locks || {}) },
-        current: { ...defaultState.current, ...(parsed.current || {}) },
-        buildCodes: Array.isArray(parsed.buildCodes) ? parsed.buildCodes : [],
-        history: Array.isArray(parsed.history) ? parsed.history : []
-      };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          settings: {
+            ...defaultState.settings,
+            ...(parsed.settings || {}),
+            categories: { ...defaultState.settings.categories, ...(parsed.settings?.categories || {}) },
+            tiers: { 3: parsed.settings?.tiers?.[3] ?? true, 4: parsed.settings?.tiers?.[4] ?? true },
+            noRepeatScope: { ...defaultState.settings.noRepeatScope, ...(parsed.settings?.noRepeatScope || {}) }
+          },
+          used: { ...defaultState.used, ...(parsed.used || {}) },
+          locks: { ...defaultState.locks, ...(parsed.locks || {}) },
+          current: { ...defaultState.current, ...(parsed.current || {}) },
+          buildCodes: Array.isArray(parsed.buildCodes) ? parsed.buildCodes : [],
+          history: Array.isArray(parsed.history) ? parsed.history : []
+        };
+      }
+      // Migrate buildCodes from v1 if present
+      const legacyRaw = localStorage.getItem(LEGACY_KEY);
+      const fresh = structuredClone(defaultState);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        if (Array.isArray(legacy.buildCodes)) {
+          fresh.buildCodes = legacy.buildCodes;
+        }
+      }
+      return fresh;
     } catch {
       return structuredClone(defaultState);
     }
@@ -71,7 +81,6 @@
     }
   }
 
-  // Helpers
   const $ = (id) => document.getElementById(id);
   const byId = (arr, id) => arr.find((item) => item.id === id) || null;
   const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -81,7 +90,7 @@
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
   }
 
   async function copyText(text, successMsg = "已复制到剪贴板") {
@@ -155,15 +164,13 @@
   function rollSlots(slotsToRoll) {
     if (isRolling) return;
 
-    // Validate filters not completely empty
     for (const slot of slotsToRoll) {
       if (getEligibleList(slot).length === 0) {
-        showToast("当前筛选条件没有可用项目，请在「规则筛选」中勾选至少一项");
+        showToast("当前筛选条件没有可用项目，请至少勾选一种类型");
         return;
       }
     }
 
-    // Handle map auto-reset if enabled
     if (
       slotsToRoll.includes("map") &&
       state.settings.noRepeat &&
@@ -177,8 +184,6 @@
 
     const picked = {};
     const exhausted = [];
-
-    // Order: map -> helmet -> armor -> weapon (so armor can match helmet tier if enabled)
     const ordered = ["map", "helmet", "armor", "weapon"].filter((s) => slotsToRoll.includes(s));
 
     for (const slot of ordered) {
@@ -189,7 +194,6 @@
       }
 
       let pool = getAvailablePool(slot, tierConstraint);
-      // Fallback if matchTier exhausted that specific tier's armor
       if (pool.length === 0 && tierConstraint !== null) {
         pool = getAvailablePool(slot, null);
       }
@@ -207,7 +211,6 @@
       return;
     }
 
-    // Animate rolling slots
     isRolling = true;
     const rollBtn = $("rollAllBtn");
     rollBtn.disabled = true;
@@ -225,8 +228,7 @@
       animatingSlots.forEach((slot) => {
         const eligible = getEligibleList(slot);
         if (eligible.length > 0) {
-          const fake = pickRandom(eligible);
-          renderSlotPreview(slot, fake);
+          renderSlotPreview(slot, pickRandom(eligible));
         }
       });
 
@@ -245,7 +247,6 @@
           }
         });
 
-        // Push to history
         if (state.current.weapon || state.current.map) {
           state.history.unshift({
             time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
@@ -256,6 +257,9 @@
           });
           if (state.history.length > 40) state.history.pop();
         }
+
+        // Rotate Gemini quote
+        $("geminiQuote").textContent = `「${pickRandom(DATA.geminiQuotes)}」`;
 
         isRolling = false;
         rollBtn.disabled = false;
@@ -271,12 +275,16 @@
   function renderSlotPreview(slot, item) {
     if (slot === "map") {
       $("resMapName").textContent = item.name;
+      $("resMapImg").src = item.img;
     } else if (slot === "helmet") {
       $("resHelmetName").textContent = item.name;
+      $("resHelmetImg").src = item.img;
     } else if (slot === "armor") {
       $("resArmorName").textContent = item.name;
+      $("resArmorImg").src = item.img;
     } else if (slot === "weapon") {
       $("resWeaponName").textContent = item.name;
+      $("resWeaponImg").src = DATA.weaponCategories[item.cat].img;
     }
   }
 
@@ -296,35 +304,85 @@
     $("bannerResetBtn").addEventListener("click", () => resetPool("all"));
   }
 
-  // Rendering
+  function renderWeaponCategoryBar() {
+    const bar = $("weaponCategoryBar");
+    bar.innerHTML = Object.entries(DATA.weaponCategories)
+      .map(([key, info]) => {
+        const active = !!state.settings.categories[key];
+        const totalInCat = DATA.weapons.filter((w) => w.cat === key).length;
+        const usedSet = new Set(state.used.weapon);
+        const availInCat =
+          state.settings.noRepeat && state.settings.noRepeatScope.weapon
+            ? DATA.weapons.filter((w) => w.cat === key && !usedSet.has(w.id)).length
+            : totalInCat;
+        return `
+        <button type="button" class="cat-toggle-btn ${active ? "active" : ""}" data-cat-btn="${key}">
+          <span class="cat-toggle-left">
+            <span class="cat-check-box">${active ? "✓" : ""}</span>
+            <span class="cat-toggle-name">${info.label}</span>
+          </span>
+          <span class="cat-toggle-count">${availInCat}/${totalInCat}</span>
+        </button>
+      `;
+      })
+      .join("");
+
+    bar.querySelectorAll("[data-cat-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cat = btn.dataset.catBtn;
+        const currentActiveCount = Object.values(state.settings.categories).filter(Boolean).length;
+        if (state.settings.categories[cat] && currentActiveCount <= 1) {
+          showToast("至少需要保留 1 种武器类型哦！");
+          return;
+        }
+        state.settings.categories[cat] = !state.settings.categories[cat];
+        saveState();
+        renderWeaponCategoryBar();
+        renderPoolStats();
+      });
+    });
+  }
+
   function renderResults() {
     // Map
     const map = byId(DATA.maps, state.current.map);
     const mapCard = document.querySelector('.result-card[data-slot="map"]');
+    const mapImg = $("resMapImg");
     if (map) {
       $("resMapName").textContent = map.name;
-      $("resMapMeta").textContent = `${map.tag} · ${map.desc}`;
+      $("resMapMeta").textContent = map.desc;
+      $("resMapBadge").textContent = map.tag;
+      mapImg.src = map.img;
+      mapImg.classList.remove("is-placeholder");
       mapCard.style.setProperty("--card-accent", "var(--accent)");
     } else {
       $("resMapName").textContent = "待随机";
       $("resMapMeta").textContent = "零号大坝 / 长弓溪谷 / AZ3 核电站";
+      $("resMapBadge").textContent = "大坝 / 长弓 / AZ3";
+      mapImg.classList.add("is-placeholder");
     }
 
     // Helmet
     const helmet = byId(DATA.helmets, state.current.helmet);
     const helmetCard = document.querySelector('.result-card[data-slot="helmet"]');
     const helmetTierEl = $("resHelmetTier");
+    const helmetImg = $("resHelmetImg");
     helmetTierEl.className = "tier-pill";
     if (helmet) {
       const t = DATA.tierLabels[helmet.tier];
       $("resHelmetName").textContent = helmet.name;
       $("resHelmetMeta").textContent = helmet.note;
+      $("resHelmetBadge").textContent = helmet.badge;
+      helmetImg.src = helmet.img;
+      helmetImg.classList.remove("is-placeholder");
       helmetTierEl.textContent = t.name;
       helmetTierEl.classList.add(t.colorClass);
       helmetCard.style.setProperty("--card-accent", `var(--tier-${helmet.tier})`);
     } else {
       $("resHelmetName").textContent = "待随机";
-      $("resHelmetMeta").textContent = "1~4 级头盔随机（最高四套）";
+      $("resHelmetMeta").textContent = "MC201 听力三头 + DICH / GT1 / MHS";
+      $("resHelmetBadge").textContent = "无自闭头 · 无1/2级";
+      helmetImg.classList.add("is-placeholder");
       helmetTierEl.textContent = "未抽取";
     }
 
@@ -332,36 +390,48 @@
     const armor = byId(DATA.armors, state.current.armor);
     const armorCard = document.querySelector('.result-card[data-slot="armor"]');
     const armorTierEl = $("resArmorTier");
+    const armorImg = $("resArmorImg");
     armorTierEl.className = "tier-pill";
     if (armor) {
       const t = DATA.tierLabels[armor.tier];
       $("resArmorName").textContent = armor.name;
       $("resArmorMeta").textContent = armor.note;
+      $("resArmorBadge").textContent = armor.badge;
+      armorImg.src = armor.img;
+      armorImg.classList.remove("is-placeholder");
       armorTierEl.textContent = t.name;
       armorTierEl.classList.add(t.colorClass);
       armorCard.style.setProperty("--card-accent", `var(--tier-${armor.tier})`);
     } else {
       $("resArmorName").textContent = "待随机";
-      $("resArmorMeta").textContent = "1~4 级护甲随机（最高四套）";
+      $("resArmorMeta").textContent = "射手战术背心 + 全四级甲";
+      $("resArmorBadge").textContent = "无胸挂 · 无1/2级";
+      armorImg.classList.add("is-placeholder");
       armorTierEl.textContent = "未抽取";
     }
 
     // Weapon
     const weapon = byId(DATA.weapons, state.current.weapon);
     const weaponCard = document.querySelector('.result-card[data-slot="weapon"]');
+    const weaponImg = $("resWeaponImg");
     const quickBtn = $("quickAddCodeBtn");
     if (weapon) {
       const catInfo = DATA.weaponCategories[weapon.cat];
       $("resWeaponName").textContent = weapon.name;
       $("resWeaponMeta").textContent = `${catInfo.fullLabel} · 口径 ${weapon.caliber}`;
+      $("resWeaponBadge").textContent = `${catInfo.label} · ${weapon.caliber}`;
       $("resWeaponCat").textContent = catInfo.label;
+      weaponImg.src = catInfo.img;
+      weaponImg.classList.remove("is-placeholder");
       weaponCard.style.setProperty("--card-accent", "var(--accent)");
       quickBtn.classList.remove("hidden");
       renderInlineWeaponCodes(weapon.id);
     } else {
       $("resWeaponName").textContent = "待随机";
-      $("resWeaponMeta").textContent = "包含：步枪、连发狙、单发狙、机枪（不含霰弹枪、手枪）";
+      $("resWeaponMeta").textContent = "上方可自由勾选步枪 / 连发狙 / 单发狙 / 机枪的任意组合";
+      $("resWeaponBadge").textContent = "步枪 / 连狙 / 栓狙 / 机枪";
       $("resWeaponCat").textContent = "未抽取";
+      weaponImg.classList.add("is-placeholder");
       quickBtn.classList.add("hidden");
       $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会自动展示你保存的改枪码，支持一键复制。</div>`;
     }
@@ -443,30 +513,8 @@
     $("matchTierToggle").checked = state.settings.matchTier;
     $("autoResetMapToggle").checked = state.settings.autoResetMap;
 
-    // Weapon categories
-    const catContainer = $("weaponCategoryFilters");
-    catContainer.innerHTML = Object.entries(DATA.weaponCategories)
-      .map(
-        ([key, info]) => `
-      <label class="chip-check">
-        <input type="checkbox" data-cat="${key}" ${state.settings.categories[key] ? "checked" : ""} />
-        <span>${info.label}</span>
-      </label>
-    `
-      )
-      .join("");
-
-    catContainer.querySelectorAll("input").forEach((input) => {
-      input.addEventListener("change", () => {
-        state.settings.categories[input.dataset.cat] = input.checked;
-        saveState();
-        renderPoolStats();
-      });
-    });
-
-    // Tier filters
     const tierContainer = $("tierFilters");
-    tierContainer.innerHTML = [1, 2, 3, 4]
+    tierContainer.innerHTML = [3, 4]
       .map(
         (t) => `
       <label class="chip-check">
@@ -479,13 +527,19 @@
 
     tierContainer.querySelectorAll("input").forEach((input) => {
       input.addEventListener("change", () => {
-        state.settings.tiers[Number(input.dataset.tier)] = input.checked;
+        const tier = Number(input.dataset.tier);
+        const other = tier === 3 ? 4 : 3;
+        if (!input.checked && !state.settings.tiers[other]) {
+          input.checked = true;
+          showToast("至少保留 3 级或 4 级其中一套");
+          return;
+        }
+        state.settings.tiers[tier] = input.checked;
         saveState();
         renderPoolStats();
       });
     });
 
-    // Scope filters
     document.querySelectorAll("#noRepeatScopeFilters input").forEach((input) => {
       input.checked = !!state.settings.noRepeatScope[input.dataset.scope];
     });
@@ -625,7 +679,6 @@
       btn.addEventListener("click", () => resetPool(btn.dataset.resetSingle));
     });
 
-    // History list
     const histEl = $("historyList");
     if (state.history.length === 0) {
       histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「随机出装」抽一局吧！</div>`;
@@ -657,6 +710,7 @@
   }
 
   function renderAll() {
+    renderWeaponCategoryBar();
     renderResults();
     renderPoolStats();
     renderCodesLibrary();
@@ -687,8 +741,21 @@
     showToast("改枪码已保存！");
   }
 
-  // Event Binding
   function bindEvents() {
+    // Hakimi Blessing Easter Egg
+    $("hakimiBtn").addEventListener("click", () => {
+      showToast(pickRandom(DATA.hakimiBlessings));
+    });
+
+    // Select all weapon categories
+    $("selectAllCatsBtn").addEventListener("click", () => {
+      state.settings.categories = { ar: true, dmr: true, sr: true, lmg: true };
+      saveState();
+      renderWeaponCategoryBar();
+      renderPoolStats();
+      showToast("已全选 4 类武器");
+    });
+
     // Tabs
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -726,7 +793,6 @@
       }
     });
 
-    // Individual reroll & lock
     document.querySelectorAll(".reroll-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const slot = btn.dataset.reroll;
@@ -747,10 +813,10 @@
       });
     });
 
-    // Settings toggles
     $("noRepeatToggle").addEventListener("change", (e) => {
       state.settings.noRepeat = e.target.checked;
       saveState();
+      renderWeaponCategoryBar();
       renderPoolStats();
       showToast(e.target.checked ? "已开启不重复机制" : "已关闭不重复机制（可重复随到）");
     });
@@ -770,18 +836,17 @@
       input.addEventListener("change", () => {
         state.settings.noRepeatScope[input.dataset.scope] = input.checked;
         saveState();
+        renderWeaponCategoryBar();
         renderPoolStats();
       });
     });
 
-    // Filter drawer toggle
     $("toggleFilterBtn").addEventListener("click", () => {
       const drawer = $("filterDrawer");
       const hidden = drawer.classList.toggle("hidden");
       $("toggleFilterBtn").setAttribute("aria-expanded", String(!hidden));
     });
 
-    // Reset buttons
     $("resetAllPoolBtn").addEventListener("click", () => resetPool("all"));
     $("resetPoolFromHistoryBtn").addEventListener("click", () => resetPool("all"));
     $("clearHistoryBtn").addEventListener("click", () => {
@@ -791,7 +856,6 @@
       showToast("已清空历史记录");
     });
 
-    // Copy Loadout summary
     $("copyLoadoutBtn").addEventListener("click", () => {
       const map = byId(DATA.maps, state.current.map);
       const helmet = byId(DATA.helmets, state.current.helmet);
@@ -800,7 +864,7 @@
       const codes = weapon ? state.buildCodes.filter((c) => c.weaponId === weapon.id) : [];
 
       const lines = [
-        "【三角洲行动 · 随机四套出装】",
+        "【三角洲行动 · 随机三四套出装】",
         `地图：${map ? `${map.name}（普通）` : "-"}`,
         `头盔：${helmet ? `[${helmet.tier}级] ${helmet.name}` : "-"}`,
         `护甲：${armor ? `[${armor.tier}级] ${armor.name}` : "-"}`,
@@ -812,7 +876,6 @@
       copyText(lines.join("\n"), "本局出装已复制，可直接发给队友！");
     });
 
-    // Build Codes Library Form
     $("addCodeForm").addEventListener("submit", (e) => {
       e.preventDefault();
       addBuildCode($("codeWeaponSelect").value, $("codeLabelInput").value, $("codeValueInput").value);
@@ -823,9 +886,8 @@
     $("codesSearchInput").addEventListener("input", renderCodesLibrary);
     $("codesCatFilter").addEventListener("change", renderCodesLibrary);
 
-    // Export / Import Codes
     $("exportCodesBtn").addEventListener("click", () => {
-      const payload = JSON.stringify({ version: 1, buildCodes: state.buildCodes }, null, 2);
+      const payload = JSON.stringify({ version: 2, buildCodes: state.buildCodes }, null, 2);
       const blob = new Blob([payload], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -871,7 +933,6 @@
       reader.readAsText(file);
     });
 
-    // Quick Add Modal
     $("quickAddCodeBtn").addEventListener("click", () => {
       const weapon = byId(DATA.weapons, state.current.weapon);
       if (!weapon) return;
@@ -894,7 +955,6 @@
     });
   }
 
-  // Init
   renderWeaponSelect();
   renderFilters();
   bindEvents();
