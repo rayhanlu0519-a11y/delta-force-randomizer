@@ -1,13 +1,24 @@
 (function () {
   const DATA = window.DF_DATA;
-  const STORAGE_KEY = "df_randomizer_state_v3";
-  const LEGACY_KEYS = ["df_randomizer_state_v2", "df_randomizer_state_v1"];
+  const STORAGE_KEY = "df_randomizer_state_v4";
+  const LEGACY_KEYS = ["df_randomizer_state_v3", "df_randomizer_state_v2", "df_randomizer_state_v1"];
   const MAX_CODES_PER_WEAPON = 6;
-  const ASSET_VER = "20261228-4";
+  const MAX_PLAYERS = 3;
+  const ASSET_VER = "20261228-5";
   const assetUrl = (p) => (p ? `${p}?v=${ASSET_VER}` : "");
+
+  function makePlayer(idx) {
+    return {
+      name: `${idx + 1}号干员`,
+      current: { helmet: null, armor: null, weapon: null },
+      locks: { helmet: false, armor: false, weapon: false },
+      used: { helmet: [], armor: [], weapon: [] }
+    };
+  }
 
   const defaultState = {
     settings: {
+      squadMode: "auto", // "auto" | "1" | "2" | "3"
       noRepeat: true,
       sound: true,
       matchTier: false,
@@ -16,9 +27,12 @@
       tiers: { 3: true, 4: true },
       noRepeatScope: { weapon: true, helmet: true, armor: true, map: true }
     },
-    used: { weapon: [], helmet: [], armor: [], map: [] },
-    locks: { weapon: false, helmet: false, armor: false, map: false },
-    current: { weapon: null, helmet: null, armor: null, map: null },
+    map: {
+      current: null,
+      locked: false,
+      used: []
+    },
+    players: [makePlayer(0), makePlayer(1), makePlayer(2)],
     buildCodes: [],
     history: []
   };
@@ -27,8 +41,8 @@
   let isRolling = false;
   let toastTimer = null;
   let audioCtx = null;
+  let liveOnlineCount = 1;
 
-  // Real-time Squad Sync instance
   const sync = new window.SquadSync();
 
   function loadState() {
@@ -36,6 +50,19 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const players = [0, 1, 2].map((i) => {
+          const src = parsed.players?.[i] || {};
+          return {
+            name: src.name || `${i + 1}号干员`,
+            current: { helmet: null, armor: null, weapon: null, ...(src.current || {}) },
+            locks: { helmet: false, armor: false, weapon: false, ...(src.locks || {}) },
+            used: {
+              helmet: Array.isArray(src.used?.helmet) ? src.used.helmet : [],
+              armor: Array.isArray(src.used?.armor) ? src.used.armor : [],
+              weapon: Array.isArray(src.used?.weapon) ? src.used.weapon : []
+            }
+          };
+        });
         return {
           settings: {
             ...defaultState.settings,
@@ -44,9 +71,12 @@
             tiers: { 3: parsed.settings?.tiers?.[3] ?? true, 4: parsed.settings?.tiers?.[4] ?? true },
             noRepeatScope: { ...defaultState.settings.noRepeatScope, ...(parsed.settings?.noRepeatScope || {}) }
           },
-          used: { ...defaultState.used, ...(parsed.used || {}) },
-          locks: { ...defaultState.locks, ...(parsed.locks || {}) },
-          current: { ...defaultState.current, ...(parsed.current || {}) },
+          map: {
+            current: parsed.map?.current || null,
+            locked: !!parsed.map?.locked,
+            used: Array.isArray(parsed.map?.used) ? parsed.map.used : []
+          },
+          players,
           buildCodes: Array.isArray(parsed.buildCodes) ? parsed.buildCodes : [],
           history: Array.isArray(parsed.history) ? parsed.history : []
         };
@@ -80,7 +110,14 @@
   const byId = (arr, id) => arr.find((item) => item.id === id) || null;
   const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-  // Web Audio Mechanical Ticks
+  function getActiveSquadCount() {
+    if (state.settings.squadMode === "auto") {
+      return Math.max(1, Math.min(MAX_PLAYERS, liveOnlineCount || 1));
+    }
+    return Math.max(1, Math.min(MAX_PLAYERS, Number(state.settings.squadMode) || 1));
+  }
+
+  // Web Audio Synthesizer
   function getAudioCtx() {
     if (!state.settings.sound) return null;
     try {
@@ -121,12 +158,12 @@
       osc.type = "sine";
       const t = ctx.currentTime + idx * 0.055;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.085, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.3);
+      osc.stop(t + 0.28);
     });
   }
 
@@ -166,48 +203,87 @@
     return [];
   }
 
-  function getAvailablePool(slot, tierConstraint = null) {
+  function getAvailableMapPool() {
+    const eligible = DATA.maps;
+    if (!state.settings.noRepeat || !state.settings.noRepeatScope.map) return eligible;
+    const usedSet = new Set(state.map.used);
+    return eligible.filter((m) => !usedSet.has(m.id));
+  }
+
+  function getAvailablePlayerPool(playerIdx, slot, tierConstraint = null) {
     let eligible = getEligibleList(slot);
     if (tierConstraint !== null) eligible = eligible.filter((item) => item.tier === tierConstraint);
     if (!state.settings.noRepeat || !state.settings.noRepeatScope[slot]) return eligible;
-    const usedSet = new Set(state.used[slot]);
+    const usedSet = new Set(state.players[playerIdx].used[slot]);
     return eligible.filter((item) => !usedSet.has(item.id));
   }
 
-  function markUsed(slot, item) {
+  function markMapUsed(item) {
     if (!item) return;
-    if (state.settings.noRepeat && state.settings.noRepeatScope[slot]) {
-      if (!state.used[slot].includes(item.id)) state.used[slot].push(item.id);
+    if (state.settings.noRepeat && state.settings.noRepeatScope.map) {
+      if (!state.map.used.includes(item.id)) state.map.used.push(item.id);
     }
   }
 
-  function resetPool(slot = "all", broadcast = true) {
+  function markPlayerUsed(playerIdx, slot, item) {
+    if (!item) return;
+    if (state.settings.noRepeat && state.settings.noRepeatScope[slot]) {
+      const list = state.players[playerIdx].used[slot];
+      if (!list.includes(item.id)) list.push(item.id);
+    }
+  }
+
+  function resetAllPools(broadcast = true) {
+    state.map.used = [];
+    state.players.forEach((p) => {
+      p.used = { helmet: [], armor: [], weapon: [] };
+    });
+    saveState();
+    renderAll();
+    showToast(broadcast ? "已重置全队所有人的去重池与地图池（已同步）" : "队友已重置全队去重池");
+    if (broadcast) sync.send({ type: "RESET_POOL", target: "all" });
+  }
+
+  function resetPlayerPool(playerIdx, slot = "all", broadcast = true) {
+    const p = state.players[playerIdx];
+    if (!p) return;
     if (slot === "all") {
-      state.used = { weapon: [], helmet: [], armor: [], map: [] };
-      showToast(broadcast ? "已刷新重置所有去重池（已同步小队）" : "队友已刷新重置去重池");
+      p.used = { helmet: [], armor: [], weapon: [] };
+      showToast(broadcast ? `已重置 ${p.name} 的独立去重池` : `队友已重置 ${p.name} 的去重池`);
     } else {
-      state.used[slot] = [];
-      const names = { weapon: "枪械", helmet: "头盔", armor: "护甲", map: "地图" };
-      showToast(broadcast ? `已刷新重置${names[slot]}池` : `队友已重置${names[slot]}池`);
+      p.used[slot] = [];
+      const names = { helmet: "头盔", armor: "护甲", weapon: "枪械" };
+      showToast(`已重置 ${p.name} 的${names[slot]}池`);
     }
     saveState();
     renderAll();
-    if (broadcast) {
-      sync.send({ type: "RESET_POOL", slot });
-    }
+    if (broadcast) sync.send({ type: "RESET_POOL", target: "player", playerIdx, slot });
   }
 
-  // === EXTENDED TACTICAL ROULETTE ANIMATION ===
-  function spinSlotRoulette(slot, winner, durationMs, isFinal) {
+  function resetMapPool(broadcast = true) {
+    state.map.used = [];
+    saveState();
+    renderAll();
+    showToast("已刷新重置地图池");
+    if (broadcast) sync.send({ type: "RESET_POOL", target: "map" });
+  }
+
+  // === ROULETTE ANIMATION ENGINE ===
+  function spinElementRoulette(stageId, trackId, cardEl, nameEl, slot, winner, durationMs, playTicks, onLand) {
     return new Promise((resolve) => {
-      const stage = $(`roulette-${slot}`);
-      const track = $(`track-${slot}`);
-      const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
+      const stage = $(stageId);
+      const track = $(trackId);
+      if (!stage || !track) {
+        onLand();
+        resolve();
+        return;
+      }
+
       const eligible = getEligibleList(slot);
       const fallbackPool = eligible.length > 0 ? eligible : slot === "map" ? DATA.maps : slot === "helmet" ? DATA.helmets : slot === "armor" ? DATA.armors : DATA.weapons;
 
-      const tileWidth = slot === "weapon" ? 168 : 144;
-      const totalTiles = slot === "weapon" ? 38 : 30;
+      const tileWidth = slot === "weapon" || slot === "map" ? 168 : 144;
+      const totalTiles = slot === "weapon" ? 36 : 28;
       const winnerIndex = totalTiles - 5;
 
       const tiles = [];
@@ -233,154 +309,264 @@
       track.style.transform = "translate3d(0px, 0, 0)";
       track.innerHTML = tiles.join("");
       stage.classList.remove("hidden");
-      card.classList.add("is-spinning");
+      if (cardEl) cardEl.classList.add("is-spinning");
+      if (nameEl) nameEl.textContent = "转盘锁定中...";
 
-      if (slot === "map") $("resMapName").textContent = "转盘锁定中...";
-      if (slot === "helmet") $("resHelmetName").textContent = "转盘锁定中...";
-      if (slot === "armor") $("resArmorName").textContent = "转盘锁定中...";
-      if (slot === "weapon") $("resWeaponName").textContent = "转盘锁定中...";
-
-      // Measure actual rendered width after un-hiding stage (critical for mobile viewports!)
       void stage.offsetWidth;
-      const stageWidth = stage.getBoundingClientRect().width || 300;
+      const stageWidth = stage.getBoundingClientRect().width || 240;
       const targetX = Math.max(0, winnerIndex * tileWidth + tileWidth / 2 - stageWidth / 2);
 
       track.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.88, 0.14, 1)`;
       track.style.transform = `translate3d(-${targetX}px, 0, 0)`;
 
-      if (isFinal) {
+      if (playTicks) {
         let elapsed = 0;
         let gap = 58;
         const scheduleTick = () => {
           if (elapsed >= durationMs - 140) return;
           playTick(620 + Math.random() * 140);
           elapsed += gap;
-          gap = Math.min(270, gap * 1.075);
+          gap = Math.min(265, gap * 1.075);
           setTimeout(scheduleTick, gap);
         };
         scheduleTick();
       }
 
       setTimeout(() => {
-        playLockChime(isFinal);
-        state.current[slot] = winner.id;
-        markUsed(slot, winner);
-        renderSingleResult(slot);
-        card.classList.remove("is-spinning");
-        card.classList.remove("pop");
-        void card.offsetWidth;
-        card.classList.add("pop");
-
+        onLand();
+        if (cardEl) {
+          cardEl.classList.remove("is-spinning");
+          cardEl.classList.remove("pop");
+          void cardEl.offsetWidth;
+          cardEl.classList.add("pop");
+        }
         setTimeout(() => {
           stage.classList.add("hidden");
           resolve();
-        }, 420);
+        }, 380);
       }, durationMs);
     });
   }
 
-  async function executeRollAnimation(pickedBySlot, durationMap, fromRemote = false) {
+  async function executeSquadRoll(plan, fromRemote = false) {
     if (isRolling) return;
     isRolling = true;
     const rollBtn = $("rollAllBtn");
     const rollLabel = $("rollBtnLabel");
     rollBtn.disabled = true;
     rollBtn.classList.add("spinning");
-    rollLabel.textContent = fromRemote ? "队友已启动转盘 · 实时同步中..." : "战术转盘高速转动中...";
+    rollLabel.textContent = fromRemote ? "队友已启动小队转盘 · 实时同步中..." : "小队战术转盘高速转动中...";
 
-    const activeSlots = Object.keys(pickedBySlot);
-    const maxDuration = Math.max(...activeSlots.map((s) => durationMap[s]));
-    const promises = activeSlots.map((slot) =>
-      spinSlotRoulette(slot, pickedBySlot[slot], durationMap[slot], durationMap[slot] === maxDuration)
-    );
+    // Ensure squad DOM matches target count before spinning
+    renderSquadGrid();
 
-    await Promise.all(promises);
+    const tasks = [];
+    let maxDur = 0;
+    const allSpinList = [];
 
-    if (state.current.weapon || state.current.map) {
-      state.history.unshift({
-        time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-        map: state.current.map,
-        helmet: state.current.helmet,
-        armor: state.current.armor,
-        weapon: state.current.weapon
-      });
-      if (state.history.length > 40) state.history.pop();
+    if (plan.mapId) {
+      const mapObj = byId(DATA.maps, plan.mapId);
+      if (mapObj) {
+        const dur = plan.durations?.map || 2400;
+        maxDur = Math.max(maxDur, dur);
+        allSpinList.push({ type: "map", item: mapObj, dur });
+      }
     }
+
+    if (plan.players) {
+      Object.entries(plan.players).forEach(([pIdxStr, slotsObj]) => {
+        const pIdx = Number(pIdxStr);
+        ["helmet", "armor", "weapon"].forEach((slot) => {
+          const itemId = slotsObj[slot];
+          if (!itemId) return;
+          const list = slot === "helmet" ? DATA.helmets : slot === "armor" ? DATA.armors : DATA.weapons;
+          const item = byId(list, itemId);
+          if (!item) return;
+          const dur = plan.durations?.[slot] || (slot === "helmet" ? 3050 : slot === "armor" ? 3700 : 4400);
+          maxDur = Math.max(maxDur, dur);
+          allSpinList.push({ type: "player", pIdx, slot, item, dur });
+        });
+      });
+    }
+
+    let tickedAssigned = false;
+    allSpinList.forEach((entry) => {
+      const isFinalTick = !tickedAssigned && entry.dur === maxDur;
+      if (isFinalTick) tickedAssigned = true;
+
+      if (entry.type === "map") {
+        tasks.push(
+          spinElementRoulette(
+            "roulette-map",
+            "track-map",
+            document.querySelector(".shared-map-card"),
+            $("resMapName"),
+            "map",
+            entry.item,
+            entry.dur,
+            isFinalTick,
+            () => {
+              playLockChime(isFinalTick);
+              state.map.current = entry.item.id;
+              markMapUsed(entry.item);
+              renderSharedMap();
+            }
+          )
+        );
+      } else {
+        const { pIdx, slot, item, dur } = entry;
+        tasks.push(
+          spinElementRoulette(
+            `roulette-p${pIdx}-${slot}`,
+            `track-p${pIdx}-${slot}`,
+            document.querySelector(`.result-card[data-p="${pIdx}"][data-slot="${slot}"]`),
+            $(`res-p${pIdx}-${slot}-name`),
+            slot,
+            item,
+            dur,
+            isFinalTick,
+            () => {
+              if (pIdx === 0 || isFinalTick) playLockChime(isFinalTick);
+              state.players[pIdx].current[slot] = item.id;
+              markPlayerUsed(pIdx, slot, item);
+              renderPlayerSlot(pIdx, slot);
+            }
+          )
+        );
+      }
+    });
+
+    await Promise.all(tasks);
+
+    // Record squad history
+    const activeCount = getActiveSquadCount();
+    const snapPlayers = [];
+    for (let i = 0; i < activeCount; i++) {
+      const p = state.players[i];
+      snapPlayers.push({
+        name: p.name,
+        helmet: p.current.helmet,
+        armor: p.current.armor,
+        weapon: p.current.weapon
+      });
+    }
+    state.history.unshift({
+      time: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      map: state.map.current,
+      players: snapPlayers
+    });
+    if (state.history.length > 35) state.history.pop();
 
     $("geminiQuote").textContent = `✦ ${pickRandom(DATA.geminiQuotes)}`;
 
     isRolling = false;
     rollBtn.disabled = false;
     rollBtn.classList.remove("spinning");
-    rollLabel.textContent = "启动战术转盘 · 随机头甲枪 + 地图";
+    updateRollButtonText();
     saveState();
     renderAll();
   }
 
-  async function rollSlots(slotsToRoll) {
+  async function rollSquad(options = {}) {
     if (isRolling) return;
+    const activeCount = getActiveSquadCount();
+    const { onlyMap = false, onlyPlayer = null, onlySlot = null } = options;
 
-    for (const slot of slotsToRoll) {
-      if (getEligibleList(slot).length === 0) {
-        showToast("当前筛选条件没有可用项目，请至少勾选一种类型");
-        return;
+    // Validate filters
+    if (!onlyMap) {
+      const slotsToCheck = onlySlot ? [onlySlot] : ["helmet", "armor", "weapon"];
+      for (const s of slotsToCheck) {
+        if (getEligibleList(s).length === 0) {
+          showToast("当前筛选条件没有可用项目，请至少勾选一种类型");
+          return;
+        }
       }
     }
 
-    if (
-      slotsToRoll.includes("map") &&
-      state.settings.noRepeat &&
-      state.settings.noRepeatScope.map &&
-      getAvailablePool("map").length === 0 &&
-      state.settings.autoResetMap
-    ) {
-      state.used.map = [];
-      showToast("3 张普通地图已轮换完毕，已自动刷新地图池");
-    }
+    const plan = {
+      squadCount: activeCount,
+      mapId: null,
+      players: {},
+      durations: {}
+    };
+    const exhaustedMsgs = [];
 
-    const picked = {};
-    const exhausted = [];
-    const ordered = ["map", "helmet", "armor", "weapon"].filter((s) => slotsToRoll.includes(s));
-
-    for (const slot of ordered) {
-      let tierConstraint = null;
-      if (slot === "armor" && state.settings.matchTier) {
-        const refHelmet = picked.helmet || (state.current.helmet ? byId(DATA.helmets, state.current.helmet) : null);
-        if (refHelmet) tierConstraint = refHelmet.tier;
+    // 1. Shared Map
+    const shouldRollMap = onlyMap || (onlyPlayer === null && !state.map.locked);
+    if (shouldRollMap) {
+      if (state.settings.noRepeat && state.settings.noRepeatScope.map && getAvailableMapPool().length === 0 && state.settings.autoResetMap) {
+        state.map.used = [];
+        showToast("3 张普通地图已轮换完毕，已自动刷新地图池");
       }
-
-      let pool = getAvailablePool(slot, tierConstraint);
-      if (pool.length === 0 && tierConstraint !== null) pool = getAvailablePool(slot, null);
-
-      if (pool.length === 0) {
-        exhausted.push(slot);
+      const mPool = getAvailableMapPool();
+      if (mPool.length === 0) {
+        exhaustedMsgs.push("地图");
       } else {
-        picked[slot] = pickRandom(pool);
+        plan.mapId = pickRandom(mPool).id;
       }
     }
 
-    if (exhausted.length > 0 && Object.keys(picked).length === 0) {
-      renderExhaustedBanner(exhausted);
-      showToast("不重复池已抽空，请点击「重置池」");
+    // 2. Per-player independent picks from each player's own dedup pool
+    if (!onlyMap) {
+      const targetPlayers = onlyPlayer !== null ? [onlyPlayer] : Array.from({ length: activeCount }, (_, i) => i);
+      const targetSlots = onlySlot ? [onlySlot] : ["helmet", "armor", "weapon"];
+
+      for (const pIdx of targetPlayers) {
+        const p = state.players[pIdx];
+        const pickedForP = {};
+
+        for (const slot of targetSlots) {
+          if (onlySlot === null && p.locks[slot]) continue;
+
+          let tierConstraint = null;
+          if (slot === "armor" && state.settings.matchTier) {
+            const refHelmetId = pickedForP.helmet || p.current.helmet;
+            const refHelmet = refHelmetId ? byId(DATA.helmets, refHelmetId) : null;
+            if (refHelmet) tierConstraint = refHelmet.tier;
+          }
+
+          let pool = getAvailablePlayerPool(pIdx, slot, tierConstraint);
+          if (pool.length === 0 && tierConstraint !== null) pool = getAvailablePlayerPool(pIdx, slot, null);
+
+          if (pool.length === 0) {
+            const slotLabel = slot === "helmet" ? "头盔" : slot === "armor" ? "护甲" : "枪械";
+            exhaustedMsgs.push(`${p.name}的${slotLabel}`);
+          } else {
+            pickedForP[slot] = pickRandom(pool).id;
+          }
+        }
+
+        if (Object.keys(pickedForP).length > 0) {
+          plan.players[pIdx] = pickedForP;
+        }
+      }
+    }
+
+    const hasAnything = !!plan.mapId || Object.keys(plan.players).length > 0;
+    if (!hasAnything) {
+      if (exhaustedMsgs.length > 0) {
+        renderExhaustedBanner(exhaustedMsgs);
+        showToast("独立去重池已抽空，请先重置对应池子");
+      } else {
+        showToast("所有项目都已锁定，请至少解锁一项");
+      }
       return;
     }
 
-    const activeSlots = Object.keys(picked);
-    const singleMode = activeSlots.length === 1;
-    const durationMap = {
-      map: singleMode ? 2600 : 2400,
-      helmet: singleMode ? 2600 : 3050,
-      armor: singleMode ? 2600 : 3700,
-      weapon: singleMode ? 3000 : 4400
+    const isSingleAction = onlyMap || onlySlot !== null;
+    plan.durations = {
+      map: isSingleAction ? 2500 : 2400,
+      helmet: isSingleAction ? 2600 : 3050,
+      armor: isSingleAction ? 2600 : 3700,
+      weapon: isSingleAction ? 2900 : 4400
     };
 
-    // Broadcast ROLL event immediately so all connected friends spin in sync!
-    const pickedIds = {};
-    activeSlots.forEach((s) => (pickedIds[s] = picked[s].id));
+    // Broadcast to whole squad room!
     sync.send({
-      type: "ROLL",
-      pickedIds,
-      durationMap,
+      type: "SQUAD_ROLL",
+      plan,
+      squadMode: state.settings.squadMode,
+      playerNames: state.players.map((p) => p.name),
       settings: {
         categories: state.settings.categories,
         tiers: state.settings.tiers,
@@ -390,32 +576,44 @@
       }
     });
 
-    await executeRollAnimation(picked, durationMap, false);
-    if (exhausted.length > 0) renderExhaustedBanner(exhausted);
+    await executeSquadRoll(plan, false);
+    if (exhaustedMsgs.length > 0) renderExhaustedBanner(exhaustedMsgs);
   }
 
-  // Handle incoming real-time squad messages
+  // === REAL-TIME SQUAD SYNC ===
   function setupSync() {
     sync.onStatusChange = ({ status, roomId, onlineCount }) => {
+      const prevActive = getActiveSquadCount();
+      liveOnlineCount = Math.max(1, onlineCount || 1);
       const widget = $("syncWidget");
       const text = $("syncStatusText");
       widget.classList.toggle("is-online", status === "connected");
       if (status === "connected") {
-        text.textContent = `房间 ${roomId} · ${onlineCount}人在线`;
+        text.textContent = `房间 ${roomId} · ${liveOnlineCount}人在线`;
       } else if (status === "reconnecting") {
         text.textContent = `房间 ${roomId} · 重连中...`;
       } else {
         text.textContent = `房间 ${roomId} · 连接中...`;
       }
+
+      if (!isRolling && getActiveSquadCount() !== prevActive) {
+        renderSquadModeBar();
+        renderSquadGrid();
+        renderSharedMap();
+        renderPoolStats();
+      } else {
+        renderSquadModeBar();
+        updateRollButtonText();
+      }
     };
 
     sync.onMessage = async (msg) => {
       if (msg.type === "HELLO") {
-        // Share current state with newly joined teammate
         sync.send({
-          type: "STATE_SYNC",
-          current: state.current,
-          used: state.used,
+          type: "SQUAD_STATE_SYNC",
+          squadMode: state.settings.squadMode,
+          map: state.map,
+          players: state.players,
           settings: {
             categories: state.settings.categories,
             tiers: state.settings.tiers,
@@ -426,17 +624,26 @@
         return;
       }
 
-      if (msg.type === "STATE_SYNC") {
-        if (!isRolling && !state.current.weapon && msg.current?.weapon) {
-          state.current = { ...state.current, ...msg.current };
-          if (msg.used) state.used = { ...state.used, ...msg.used };
+      if (msg.type === "SQUAD_STATE_SYNC") {
+        if (!isRolling && !state.map.current && msg.map?.current) {
+          state.map = { ...state.map, ...msg.map };
+          if (Array.isArray(msg.players) && msg.players.length === MAX_PLAYERS) {
+            state.players = msg.players;
+          }
+          if (msg.squadMode) state.settings.squadMode = msg.squadMode;
           saveState();
           renderAll();
         }
         return;
       }
 
-      if (msg.type === "ROLL" && msg.pickedIds) {
+      if (msg.type === "SQUAD_ROLL" && msg.plan) {
+        if (msg.squadMode) state.settings.squadMode = msg.squadMode;
+        if (Array.isArray(msg.playerNames)) {
+          msg.playerNames.forEach((n, i) => {
+            if (state.players[i] && n) state.players[i].name = n;
+          });
+        }
         if (msg.settings) {
           state.settings.categories = { ...state.settings.categories, ...(msg.settings.categories || {}) };
           state.settings.tiers = { ...state.settings.tiers, ...(msg.settings.tiers || {}) };
@@ -444,34 +651,30 @@
           renderFilters();
           renderWeaponCategoryBar();
         }
-        // Switch user to draw tab if they want to see the live spin
-        const pickedBySlot = {};
-        if (msg.pickedIds.map) {
-          const item = byId(DATA.maps, msg.pickedIds.map);
-          if (item) pickedBySlot.map = item;
-        }
-        if (msg.pickedIds.helmet) {
-          const item = byId(DATA.helmets, msg.pickedIds.helmet);
-          if (item) pickedBySlot.helmet = item;
-        }
-        if (msg.pickedIds.armor) {
-          const item = byId(DATA.armors, msg.pickedIds.armor);
-          if (item) pickedBySlot.armor = item;
-        }
-        if (msg.pickedIds.weapon) {
-          const item = byId(DATA.weapons, msg.pickedIds.weapon);
-          if (item) pickedBySlot.weapon = item;
-        }
-
-        if (Object.keys(pickedBySlot).length > 0) {
-          showToast("队友启动了战术转盘，正在同步动画！");
-          await executeRollAnimation(pickedBySlot, msg.durationMap || { map: 2400, helmet: 3050, armor: 3700, weapon: 4400 }, true);
-        }
+        renderSquadModeBar();
+        showToast("队友启动了小队转盘，全员实时同步中！");
+        await executeSquadRoll(msg.plan, true);
         return;
       }
 
       if (msg.type === "RESET_POOL") {
-        resetPool(msg.slot || "all", false);
+        if (msg.target === "all") resetAllPools(false);
+        else if (msg.target === "map") resetMapPool(false);
+        else if (msg.target === "player") resetPlayerPool(msg.playerIdx, msg.slot || "all", false);
+        return;
+      }
+
+      if (msg.type === "RENAME_PLAYER" && state.players[msg.playerIdx]) {
+        state.players[msg.playerIdx].name = msg.name;
+        saveState();
+        renderAll();
+        return;
+      }
+
+      if (msg.type === "SQUAD_MODE" && msg.squadMode) {
+        state.settings.squadMode = msg.squadMode;
+        saveState();
+        renderAll();
         return;
       }
 
@@ -495,7 +698,7 @@
         if (added > 0) {
           saveState();
           renderCodesLibrary();
-          renderResults();
+          renderSquadGrid();
           showToast(`已收到队友同步的 ${added} 条改枪码！`);
         }
       }
@@ -505,20 +708,448 @@
     window.addEventListener("beforeunload", () => sync.disconnect(true));
   }
 
-  function renderExhaustedBanner(exhaustedSlots) {
+  // === RENDERING ===
+  function updateRollButtonText() {
+    const count = getActiveSquadCount();
+    const label = $("rollBtnLabel");
+    if (!label || isRolling) return;
+    if (count === 1) {
+      label.textContent = "启动战术转盘 · 随机头甲枪 + 地图";
+    } else {
+      label.textContent = `一键 ${count} 人同时随机 · 统一地图 + 各自头甲枪`;
+    }
+  }
+
+  function renderSquadModeBar() {
+    const count = getActiveSquadCount();
+    document.querySelectorAll("[data-squad-mode]").forEach((btn) => {
+      const mode = btn.dataset.squadMode;
+      btn.classList.toggle("active", state.settings.squadMode === mode);
+      if (mode === "auto") {
+        btn.textContent = `按房间(${Math.min(MAX_PLAYERS, liveOnlineCount)}人)`;
+      }
+    });
+    const badge = $("squadActiveBadge");
+    if (badge) badge.textContent = `当前 ${count} 人小队`;
+    updateRollButtonText();
+  }
+
+  function renderSharedMap() {
+    const map = byId(DATA.maps, state.map.current);
+    const card = document.querySelector(".shared-map-card");
+    const img = $("resMapImg");
+    const lockBtn = document.querySelector("[data-lock-map]");
+
+    if (map) {
+      $("resMapName").textContent = map.name;
+      $("resMapMeta").textContent = map.desc;
+      $("resMapBadge").textContent = map.tag;
+      img.src = assetUrl(map.img);
+      img.classList.remove("is-placeholder");
+      card.style.setProperty("--card-accent", "var(--accent)");
+    } else {
+      $("resMapName").textContent = "待随机";
+      $("resMapMeta").textContent = "全队共享同一张普通地图 · 零号大坝 / 长弓溪谷 / AZ3 核电站";
+      $("resMapBadge").textContent = "大坝 / 长弓 / AZ3";
+      img.classList.add("is-placeholder");
+    }
+
+    card.classList.toggle("locked", state.map.locked);
+    if (lockBtn) {
+      lockBtn.classList.toggle("is-locked", state.map.locked);
+      lockBtn.title = state.map.locked ? "地图已锁定（点击解锁）" : "点击锁定地图";
+    }
+  }
+
+  function renderSquadGrid() {
+    const count = getActiveSquadCount();
+    const grid = $("squadGrid");
+    grid.className = `squad-grid cols-${count}`;
+
+    const html = [];
+    for (let i = 0; i < count; i++) {
+      const p = state.players[i];
+      const wAvail = getAvailablePlayerPool(i, "weapon").length;
+      const wTotal = getEligibleList("weapon").length;
+      const hAvail = getAvailablePlayerPool(i, "helmet").length;
+      const hTotal = getEligibleList("helmet").length;
+      const aAvail = getAvailablePlayerPool(i, "armor").length;
+      const aTotal = getEligibleList("armor").length;
+
+      html.push(`
+        <section class="player-panel" data-player-panel="${i}">
+          <div class="player-panel-head">
+            <div class="player-id-wrap">
+              <span class="player-num">P${i + 1}</span>
+              <button type="button" class="player-name-btn" data-rename-player="${i}" title="点击修改干员昵称">
+                <span>${escapeHtml(p.name)}</span>
+                <small>✎</small>
+              </button>
+            </div>
+            <div class="player-head-actions">
+              <button type="button" class="btn-cmd" data-roll-player="${i}" title="单独重随该干员的头甲枪">单人重随</button>
+              <button type="button" class="btn-cmd" data-reset-player="${i}" title="刷新该干员的独立去重池">重置池</button>
+            </div>
+          </div>
+
+          <div class="player-pool-bar">
+            <span class="pool-pill ${wAvail === 0 && wTotal > 0 ? "empty" : ""}">枪 <strong>${wAvail}/${wTotal}</strong></span>
+            <span class="pool-pill ${hAvail === 0 && hTotal > 0 ? "empty" : ""}">头 <strong>${hAvail}/${hTotal}</strong></span>
+            <span class="pool-pill ${aAvail === 0 && aTotal > 0 ? "empty" : ""}">甲 <strong>${aAvail}/${aTotal}</strong></span>
+          </div>
+
+          <div class="player-gear-stack">
+            <!-- Helmet & Armor Pair -->
+            <div class="player-armor-row">
+              <!-- Helmet -->
+              <article class="result-card" data-p="${i}" data-slot="helmet">
+                <div class="mini-card-media media-item">
+                  <img id="res-p${i}-helmet-img" src="${assetUrl("assets/official/h_dich_train.png")}" alt="头盔" class="card-img img-contain is-placeholder" />
+                  <div class="roulette-stage hidden" id="roulette-p${i}-helmet">
+                    <div class="roulette-pointer"></div>
+                    <div class="roulette-track" id="track-p${i}-helmet"></div>
+                  </div>
+                  <div class="card-media-overlay"></div>
+                  <div class="card-head-overlay">
+                    <span class="slot-tag">头盔</span>
+                    <div class="card-tools">
+                      <button class="icon-btn lock-btn" data-p-lock="${i}:helmet" title="锁定/解锁头盔">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                          <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                        </svg>
+                      </button>
+                      <button class="icon-btn reroll-btn" data-p-reroll="${i}:helmet" title="单独重随头盔">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                          <path d="M3 3v5h5" />
+                          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                          <path d="M16 16h5v5" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="mini-card-content">
+                  <div class="result-main" id="res-p${i}-helmet-name">待随机</div>
+                  <div class="result-sub" id="res-p${i}-helmet-meta">MC201 / DICH / GT1 / MHS</div>
+                  <div class="card-foot">
+                    <span class="tier-pill" id="res-p${i}-helmet-tier">未抽取</span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Armor -->
+              <article class="result-card" data-p="${i}" data-slot="armor">
+                <div class="mini-card-media media-item">
+                  <img id="res-p${i}-armor-img" src="${assetUrl("assets/official/a_mk2.png")}" alt="护甲" class="card-img img-contain is-placeholder" />
+                  <div class="roulette-stage hidden" id="roulette-p${i}-armor">
+                    <div class="roulette-pointer"></div>
+                    <div class="roulette-track" id="track-p${i}-armor"></div>
+                  </div>
+                  <div class="card-media-overlay"></div>
+                  <div class="card-head-overlay">
+                    <span class="slot-tag">护甲</span>
+                    <div class="card-tools">
+                      <button class="icon-btn lock-btn" data-p-lock="${i}:armor" title="锁定/解锁护甲">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                          <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                        </svg>
+                      </button>
+                      <button class="icon-btn reroll-btn" data-p-reroll="${i}:armor" title="单独重随护甲">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                          <path d="M3 3v5h5" />
+                          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                          <path d="M16 16h5v5" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="mini-card-content">
+                  <div class="result-main" id="res-p${i}-armor-name">待随机</div>
+                  <div class="result-sub" id="res-p${i}-armor-meta">射手甲 + 全五款四级甲</div>
+                  <div class="card-foot">
+                    <span class="tier-pill" id="res-p${i}-armor-tier">未抽取</span>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- Weapon Card with 6-slot Build Codes -->
+            <article class="result-card" data-p="${i}" data-slot="weapon">
+              <div class="weapon-card-media media-item">
+                <img id="res-p${i}-weapon-img" src="${assetUrl("assets/official/w_m4a1.png")}" alt="主武器" class="card-img img-contain img-weapon is-placeholder" />
+                <div class="roulette-stage roulette-wide hidden" id="roulette-p${i}-weapon">
+                  <div class="roulette-pointer"></div>
+                  <div class="roulette-track" id="track-p${i}-weapon"></div>
+                </div>
+                <div class="card-media-overlay"></div>
+                <div class="card-head-overlay">
+                  <span class="slot-tag">主武器</span>
+                  <div class="card-tools">
+                    <button class="icon-btn lock-btn" data-p-lock="${i}:weapon" title="锁定/解锁武器">
+                      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                        <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                      </svg>
+                    </button>
+                    <button class="icon-btn reroll-btn" data-p-reroll="${i}:weapon" title="单独重随武器">
+                      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                        <path d="M3 3v5h5" />
+                        <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                        <path d="M16 16h5v5" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+                <span class="media-badge" id="res-p${i}-weapon-badge">5类武器自由组合</span>
+              </div>
+              <div class="mini-card-content">
+                <div class="weapon-title-row">
+                  <div>
+                    <div class="result-main weapon-name" id="res-p${i}-weapon-name">待随机</div>
+                    <div class="result-sub" id="res-p${i}-weapon-meta">点击上方「一键同时随机」生成</div>
+                  </div>
+                  <span class="tier-pill weapon-cat-pill" id="res-p${i}-weapon-cat">未抽取</span>
+                </div>
+
+                <div class="weapon-codes-box">
+                  <div class="weapon-codes-header">
+                    <span>该枪改枪码 <strong id="res-p${i}-code-quota" class="quota-pill">0/6</strong></span>
+                    <button class="btn-link hidden" id="quick-add-p${i}" data-quick-add-p="${i}">+ 新增</button>
+                  </div>
+                  <div id="res-p${i}-codes-list" class="weapon-codes-list">
+                    <div class="empty-inline">抽到武器后自动展示已存改枪码。</div>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+      `);
+    }
+
+    grid.innerHTML = html.join("");
+
+    // Bind dynamic player controls
+    grid.querySelectorAll("[data-rename-player]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.renamePlayer);
+        const next = window.prompt("修改干员昵称（实时同步全房间）：", state.players[idx].name);
+        if (!next || !next.trim()) return;
+        state.players[idx].name = next.trim().slice(0, 12);
+        saveState();
+        sync.send({ type: "RENAME_PLAYER", playerIdx: idx, name: state.players[idx].name });
+        renderAll();
+      });
+    });
+
+    grid.querySelectorAll("[data-roll-player]").forEach((btn) => {
+      btn.addEventListener("click", () => rollSquad({ onlyPlayer: Number(btn.dataset.rollPlayer) }));
+    });
+
+    grid.querySelectorAll("[data-reset-player]").forEach((btn) => {
+      btn.addEventListener("click", () => resetPlayerPool(Number(btn.dataset.resetPlayer), "all", true));
+    });
+
+    grid.querySelectorAll("[data-p-lock]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [pStr, slot] = btn.dataset.pLock.split(":");
+        const pIdx = Number(pStr);
+        state.players[pIdx].locks[slot] = !state.players[pIdx].locks[slot];
+        saveState();
+        renderPlayerSlot(pIdx, slot);
+      });
+    });
+
+    grid.querySelectorAll("[data-p-reroll]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [pStr, slot] = btn.dataset.pReroll.split(":");
+        const pIdx = Number(pStr);
+        if (state.players[pIdx].locks[slot]) {
+          showToast("该项已锁定，请先解锁再单独重随");
+          return;
+        }
+        rollSquad({ onlyPlayer: pIdx, onlySlot: slot });
+      });
+    });
+
+    grid.querySelectorAll("[data-quick-add-p]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pIdx = Number(btn.dataset.quickAddP);
+        const wId = state.players[pIdx].current.weapon;
+        const weapon = byId(DATA.weapons, wId);
+        if (!weapon) return;
+        openQuickAddModal(weapon);
+      });
+    });
+
+    // Populate current values for each player
+    for (let i = 0; i < count; i++) {
+      renderPlayerSlot(i, "helmet");
+      renderPlayerSlot(i, "armor");
+      renderPlayerSlot(i, "weapon");
+    }
+
+    const hasAnyResult = !!state.map.current || state.players.some((p) => p.current.weapon || p.current.helmet);
+    $("copyLoadoutBtn").disabled = !hasAnyResult;
+  }
+
+  function renderPlayerSlot(pIdx, slot) {
+    const p = state.players[pIdx];
+    const card = document.querySelector(`.result-card[data-p="${pIdx}"][data-slot="${slot}"]`);
+    if (!card || !p) return;
+
+    const locked = !!p.locks[slot];
+    card.classList.toggle("locked", locked);
+    const lockBtn = card.querySelector(".lock-btn");
+    if (lockBtn) lockBtn.classList.toggle("is-locked", locked);
+
+    if (slot === "helmet") {
+      const helmet = byId(DATA.helmets, p.current.helmet);
+      const img = $(`res-p${pIdx}-helmet-img`);
+      const tierEl = $(`res-p${pIdx}-helmet-tier`);
+      tierEl.className = "tier-pill";
+      if (helmet) {
+        const t = DATA.tierLabels[helmet.tier];
+        $(`res-p${pIdx}-helmet-name`).textContent = helmet.name;
+        $(`res-p${pIdx}-helmet-meta`).textContent = helmet.badge;
+        img.src = assetUrl(helmet.img);
+        img.classList.remove("is-placeholder");
+        tierEl.textContent = t.short;
+        tierEl.classList.add(t.colorClass);
+        card.style.setProperty("--card-accent", `var(--tier-${helmet.tier})`);
+        card.querySelector(".mini-card-media").style.setProperty(
+          "--stage-glow",
+          helmet.tier === 3 ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)"
+        );
+      } else {
+        $(`res-p${pIdx}-helmet-name`).textContent = "待随机";
+        $(`res-p${pIdx}-helmet-meta`).textContent = "MC201 / DICH / GT1 / MHS";
+        img.classList.add("is-placeholder");
+        tierEl.textContent = "未抽取";
+      }
+    }
+
+    if (slot === "armor") {
+      const armor = byId(DATA.armors, p.current.armor);
+      const img = $(`res-p${pIdx}-armor-img`);
+      const tierEl = $(`res-p${pIdx}-armor-tier`);
+      tierEl.className = "tier-pill";
+      if (armor) {
+        const t = DATA.tierLabels[armor.tier];
+        $(`res-p${pIdx}-armor-name`).textContent = armor.name;
+        $(`res-p${pIdx}-armor-meta`).textContent = armor.badge;
+        img.src = assetUrl(armor.img);
+        img.classList.remove("is-placeholder");
+        tierEl.textContent = t.short;
+        tierEl.classList.add(t.colorClass);
+        card.style.setProperty("--card-accent", `var(--tier-${armor.tier})`);
+        card.querySelector(".mini-card-media").style.setProperty(
+          "--stage-glow",
+          armor.tier === 3 ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)"
+        );
+      } else {
+        $(`res-p${pIdx}-armor-name`).textContent = "待随机";
+        $(`res-p${pIdx}-armor-meta`).textContent = "射手甲 + 全五款四级甲";
+        img.classList.add("is-placeholder");
+        tierEl.textContent = "未抽取";
+      }
+    }
+
+    if (slot === "weapon") {
+      const weapon = byId(DATA.weapons, p.current.weapon);
+      const img = $(`res-p${pIdx}-weapon-img`);
+      const quickBtn = $(`quick-add-p${pIdx}`);
+      const quotaEl = $(`res-p${pIdx}-code-quota`);
+      const codesListEl = $(`res-p${pIdx}-codes-list`);
+      if (weapon) {
+        const catInfo = DATA.weaponCategories[weapon.cat];
+        $(`res-p${pIdx}-weapon-name`).textContent = weapon.name;
+        $(`res-p${pIdx}-weapon-meta`).textContent = `${catInfo.fullLabel} · ${weapon.caliber}`;
+        $(`res-p${pIdx}-weapon-badge`).textContent = `${catInfo.label} · ${weapon.caliber}`;
+        $(`res-p${pIdx}-weapon-cat`).textContent = catInfo.label;
+        img.src = assetUrl(weapon.img);
+        img.classList.remove("is-placeholder");
+        card.style.setProperty("--card-accent", "var(--accent)");
+        card.querySelector(".weapon-card-media").style.setProperty("--stage-glow", "rgba(15, 227, 140, 0.14)");
+        quickBtn.classList.remove("hidden");
+
+        const list = state.buildCodes.filter((c) => c.weaponId === weapon.id);
+        quotaEl.textContent = `${list.length}/${MAX_CODES_PER_WEAPON}`;
+        quotaEl.classList.toggle("is-full", list.length >= MAX_CODES_PER_WEAPON);
+        quickBtn.textContent = list.length >= MAX_CODES_PER_WEAPON ? "已满6/6" : `+ 新增(${list.length}/6)`;
+
+        if (list.length === 0) {
+          codesListEl.innerHTML = `<div class="empty-inline">暂无改枪码，点右上角「+ 新增」可存最多 6 个。</div>`;
+        } else {
+          codesListEl.innerHTML = list
+            .map(
+              (c, idx) => `
+            <div class="inline-code-item">
+              <div class="inline-code-meta">
+                <span class="inline-code-label">
+                  <span class="inline-code-idx">#${idx + 1}</span>
+                  <span>${escapeHtml(c.label || "未填备注")}</span>
+                </span>
+                <span class="inline-code-str">${escapeHtml(c.code)}</span>
+              </div>
+              <button class="btn-cmd" data-copy-code="${c.id}">复制</button>
+            </div>
+          `
+            )
+            .join("");
+          codesListEl.querySelectorAll("[data-copy-code]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const found = state.buildCodes.find((x) => x.id === btn.dataset.copyCode);
+              if (found) copyText(found.code, `已复制「${found.label || "改枪码"}」！`);
+            });
+          });
+        }
+      } else {
+        $(`res-p${pIdx}-weapon-name`).textContent = "待随机";
+        $(`res-p${pIdx}-weapon-meta`).textContent = "点击上方「一键同时随机」生成";
+        $(`res-p${pIdx}-weapon-badge`).textContent = "5类武器自由组合";
+        $(`res-p${pIdx}-weapon-cat`).textContent = "未抽取";
+        img.classList.add("is-placeholder");
+        quickBtn.classList.add("hidden");
+        quotaEl.textContent = `0/${MAX_CODES_PER_WEAPON}`;
+        codesListEl.innerHTML = `<div class="empty-inline">抽到武器后自动展示已存改枪码。</div>`;
+      }
+    }
+  }
+
+  function renderPoolStats() {
+    const mAvail = getAvailableMapPool().length;
+    const mTotal = DATA.maps.length;
+    $("poolMapMini").textContent = state.settings.noRepeat && state.settings.noRepeatScope.map ? `地图池 ${mAvail}/${mTotal}` : `地图池 ${mTotal}`;
+
+    const count = getActiveSquadCount();
+    const pills = [`<span class="pool-pill ${mAvail === 0 && !state.settings.autoResetMap ? "empty" : ""}">地图 <strong>${mAvail}/${mTotal}</strong></span>`];
+    for (let i = 0; i < count; i++) {
+      const wAvail = getAvailablePlayerPool(i, "weapon").length;
+      const wTotal = getEligibleList("weapon").length;
+      pills.push(`<span class="pool-pill ${wAvail === 0 && wTotal > 0 ? "empty" : ""}">P${i + 1}枪 <strong>${wAvail}/${wTotal}</strong></span>`);
+    }
+    $("poolStats").innerHTML = pills.join("");
+  }
+
+  function renderExhaustedBanner(msgs) {
     const banner = $("exhaustedBanner");
-    if (!exhaustedSlots || exhaustedSlots.length === 0) {
+    if (!msgs || msgs.length === 0) {
       banner.classList.add("hidden");
       return;
     }
-    const labels = { weapon: "枪械", helmet: "头盔", armor: "护甲", map: "地图" };
-    const names = exhaustedSlots.map((s) => labels[s]).join("、");
     banner.innerHTML = `
-      <span>⚠️ <strong>${names}</strong>的不重复池已抽空，重置后可继续随机。</span>
-      <button class="btn-cmd" id="bannerResetBtn">立即重置全部池子</button>
+      <span>⚠️ <strong>${escapeHtml(msgs.join("、"))}</strong> 的独立去重池已抽空，重置后可继续随机。</span>
+      <button class="btn-cmd" id="bannerResetBtn">立即重置全队去重池</button>
     `;
     banner.classList.remove("hidden");
-    $("bannerResetBtn").addEventListener("click", () => resetPool("all", true));
+    $("bannerResetBtn").addEventListener("click", () => resetAllPools(true));
   }
 
   function renderWeaponCategoryBar() {
@@ -527,16 +1158,11 @@
       .map(([key, info]) => {
         const active = !!state.settings.categories[key];
         const totalInCat = DATA.weapons.filter((w) => w.cat === key).length;
-        const usedSet = new Set(state.used.weapon);
-        const availInCat =
-          state.settings.noRepeat && state.settings.noRepeatScope.weapon
-            ? DATA.weapons.filter((w) => w.cat === key && !usedSet.has(w.id)).length
-            : totalInCat;
         return `
         <button type="button" class="cat-toggle-btn ${active ? "active" : ""}" data-cat-btn="${key}">
           <span class="cat-check-box">${active ? "✓" : ""}</span>
           <span class="cat-toggle-name">${info.label}</span>
-          <span class="cat-toggle-count">${availInCat}/${totalInCat}</span>
+          <span class="cat-toggle-count">${totalInCat}</span>
         </button>
       `;
       })
@@ -553,196 +1179,10 @@
         state.settings.categories[cat] = !state.settings.categories[cat];
         saveState();
         renderWeaponCategoryBar();
+        renderSquadGrid();
         renderPoolStats();
       });
     });
-  }
-
-  function renderSingleResult(slot) {
-    if (slot === "map") {
-      const map = byId(DATA.maps, state.current.map);
-      const mapCard = document.querySelector('.result-card[data-slot="map"]');
-      const mapImg = $("resMapImg");
-      if (map) {
-        $("resMapName").textContent = map.name;
-        $("resMapMeta").textContent = map.desc;
-        $("resMapBadge").textContent = map.tag;
-        mapImg.src = assetUrl(map.img);
-        mapImg.classList.remove("is-placeholder");
-        mapCard.style.setProperty("--card-accent", "var(--accent)");
-      } else {
-        $("resMapName").textContent = "待随机";
-        $("resMapMeta").textContent = "零号大坝 / 长弓溪谷 / AZ3 核电站";
-        $("resMapBadge").textContent = "大坝 / 长弓 / AZ3";
-        mapImg.classList.add("is-placeholder");
-      }
-    }
-
-    if (slot === "helmet") {
-      const helmet = byId(DATA.helmets, state.current.helmet);
-      const helmetCard = document.querySelector('.result-card[data-slot="helmet"]');
-      const helmetTierEl = $("resHelmetTier");
-      const helmetImg = $("resHelmetImg");
-      helmetTierEl.className = "tier-pill";
-      if (helmet) {
-        const t = DATA.tierLabels[helmet.tier];
-        $("resHelmetName").textContent = helmet.name;
-        $("resHelmetMeta").textContent = helmet.note;
-        $("resHelmetBadge").textContent = helmet.badge;
-        helmetImg.src = assetUrl(helmet.img);
-        helmetImg.classList.remove("is-placeholder");
-        helmetTierEl.textContent = t.name;
-        helmetTierEl.classList.add(t.colorClass);
-        helmetCard.style.setProperty("--card-accent", `var(--tier-${helmet.tier})`);
-        helmetCard.querySelector(".card-media").style.setProperty(
-          "--stage-glow",
-          helmet.tier === 3 ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)"
-        );
-      } else {
-        $("resHelmetName").textContent = "待随机";
-        $("resHelmetMeta").textContent = "MC201 听力三头 + DICH / GT1 / MHS";
-        $("resHelmetBadge").textContent = "无自闭头 · 无1/2级";
-        helmetImg.classList.add("is-placeholder");
-        helmetTierEl.textContent = "未抽取";
-      }
-    }
-
-    if (slot === "armor") {
-      const armor = byId(DATA.armors, state.current.armor);
-      const armorCard = document.querySelector('.result-card[data-slot="armor"]');
-      const armorTierEl = $("resArmorTier");
-      const armorImg = $("resArmorImg");
-      armorTierEl.className = "tier-pill";
-      if (armor) {
-        const t = DATA.tierLabels[armor.tier];
-        $("resArmorName").textContent = armor.name;
-        $("resArmorMeta").textContent = armor.note;
-        $("resArmorBadge").textContent = armor.badge;
-        armorImg.src = assetUrl(armor.img);
-        armorImg.classList.remove("is-placeholder");
-        armorTierEl.textContent = t.name;
-        armorTierEl.classList.add(t.colorClass);
-        armorCard.style.setProperty("--card-accent", `var(--tier-${armor.tier})`);
-        armorCard.querySelector(".card-media").style.setProperty(
-          "--stage-glow",
-          armor.tier === 3 ? "rgba(56, 189, 248, 0.16)" : "rgba(168, 85, 247, 0.18)"
-        );
-      } else {
-        $("resArmorName").textContent = "待随机";
-        $("resArmorMeta").textContent = "射手战术背心 + 全五款四级甲";
-        $("resArmorBadge").textContent = "无胸挂 · 无1/2级";
-        armorImg.classList.add("is-placeholder");
-        armorTierEl.textContent = "未抽取";
-      }
-    }
-
-    if (slot === "weapon") {
-      const weapon = byId(DATA.weapons, state.current.weapon);
-      const weaponCard = document.querySelector('.result-card[data-slot="weapon"]');
-      const weaponImg = $("resWeaponImg");
-      const quickBtn = $("quickAddCodeBtn");
-      if (weapon) {
-        const catInfo = DATA.weaponCategories[weapon.cat];
-        $("resWeaponName").textContent = weapon.name;
-        $("resWeaponMeta").textContent = `${catInfo.fullLabel} · 口径 ${weapon.caliber}`;
-        $("resWeaponBadge").textContent = `${catInfo.label} · ${weapon.caliber}`;
-        $("resWeaponCat").textContent = catInfo.label;
-        weaponImg.src = assetUrl(weapon.img);
-        weaponImg.classList.remove("is-placeholder");
-        weaponCard.style.setProperty("--card-accent", "var(--accent)");
-        weaponCard.querySelector(".weapon-media").style.setProperty("--stage-glow", "rgba(15, 227, 140, 0.14)");
-        quickBtn.classList.remove("hidden");
-        renderInlineWeaponCodes(weapon.id);
-      } else {
-        $("resWeaponName").textContent = "待随机";
-        $("resWeaponMeta").textContent = "小队成员打开同一房间链接后，点击上方按钮即可全员实时同步转盘";
-        $("resWeaponBadge").textContent = "步枪 / 冲锋枪 / 连狙 / 栓狙 / 机枪";
-        $("resWeaponCat").textContent = "未抽取";
-        $("resWeaponCodeQuota").textContent = `0/${MAX_CODES_PER_WEAPON}`;
-        $("resWeaponCodeQuota").classList.remove("is-full");
-        weaponImg.classList.add("is-placeholder");
-        quickBtn.classList.add("hidden");
-        $("resWeaponCodesList").innerHTML = `<div class="empty-inline">抽到武器后，这里会展示全队保存的改枪码（每把枪最多 ${MAX_CODES_PER_WEAPON} 个），按备注区分、一键复制。</div>`;
-      }
-    }
-  }
-
-  function renderResults() {
-    ["map", "helmet", "armor", "weapon"].forEach((slot) => {
-      renderSingleResult(slot);
-      const card = document.querySelector(`.result-card[data-slot="${slot}"]`);
-      const btn = document.querySelector(`.lock-btn[data-lock="${slot}"]`);
-      const locked = state.locks[slot];
-      card.classList.toggle("locked", locked);
-      btn.classList.toggle("is-locked", locked);
-      btn.title = locked ? "已锁定（点击解锁）" : "点击锁定此项";
-    });
-    $("copyLoadoutBtn").disabled = !(state.current.map || state.current.helmet || state.current.armor || state.current.weapon);
-  }
-
-  function renderInlineWeaponCodes(weaponId) {
-    const container = $("resWeaponCodesList");
-    const quotaEl = $("resWeaponCodeQuota");
-    const quickBtn = $("quickAddCodeBtn");
-    const list = state.buildCodes.filter((c) => c.weaponId === weaponId);
-
-    quotaEl.textContent = `${list.length}/${MAX_CODES_PER_WEAPON}`;
-    quotaEl.classList.toggle("is-full", list.length >= MAX_CODES_PER_WEAPON);
-    quickBtn.textContent = list.length >= MAX_CODES_PER_WEAPON ? "已满 6/6（去码库管理）" : `+ 新增一条（${list.length}/${MAX_CODES_PER_WEAPON}）`;
-
-    if (list.length === 0) {
-      container.innerHTML = `<div class="empty-inline">这把枪还没有存改枪码，点击右上角「+ 新增一条」可存最多 ${MAX_CODES_PER_WEAPON} 个不同备注的方案。</div>`;
-      return;
-    }
-    container.innerHTML = list
-      .map(
-        (c, idx) => `
-      <div class="inline-code-item">
-        <div class="inline-code-meta">
-          <span class="inline-code-label">
-            <span class="inline-code-idx">#${idx + 1}</span>
-            <span>${escapeHtml(c.label || "未填备注")}</span>
-          </span>
-          <span class="inline-code-str">${escapeHtml(c.code)}</span>
-        </div>
-        <button class="btn-cmd" data-copy-code="${c.id}">复制</button>
-      </div>
-    `
-      )
-      .join("");
-
-    container.querySelectorAll("[data-copy-code]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const found = state.buildCodes.find((x) => x.id === btn.dataset.copyCode);
-        if (found) copyText(found.code, `已复制「${found.label || "改枪码"}」！`);
-      });
-    });
-  }
-
-  function renderPoolStats() {
-    const slots = [
-      { key: "weapon", label: "枪", miniId: "poolWeaponMini" },
-      { key: "helmet", label: "头", miniId: "poolHelmetMini" },
-      { key: "armor", label: "甲", miniId: "poolArmorMini" },
-      { key: "map", label: "图", miniId: "poolMapMini" }
-    ];
-
-    const pillsHtml = [];
-    const exhausted = [];
-
-    slots.forEach(({ key, label, miniId }) => {
-      const total = getEligibleList(key).length;
-      const avail = getAvailablePool(key).length;
-      const isScoped = state.settings.noRepeat && state.settings.noRepeatScope[key];
-      const isEmpty = isScoped && avail === 0 && total > 0;
-      if (isEmpty && !(key === "map" && state.settings.autoResetMap)) exhausted.push(key);
-
-      $(miniId).textContent = isScoped ? `剩余 ${avail}/${total}` : `池内 ${total}`;
-      pillsHtml.push(`<span class="pool-pill ${isEmpty ? "empty" : ""}">${label} <strong>${avail}/${total}</strong></span>`);
-    });
-
-    $("poolStats").innerHTML = pillsHtml.join("");
-    renderExhaustedBanner(exhausted);
   }
 
   function renderFilters() {
@@ -774,6 +1214,7 @@
         }
         state.settings.tiers[tier] = input.checked;
         saveState();
+        renderSquadGrid();
         renderPoolStats();
       });
     });
@@ -789,7 +1230,6 @@
     DATA.weapons.forEach((w) => {
       if (groups[w.cat]) groups[w.cat].push(w);
     });
-
     select.innerHTML = Object.entries(groups)
       .map(([cat, list]) => {
         const label = DATA.weaponCategories[cat].fullLabel;
@@ -908,7 +1348,7 @@
         found.label = nextLabel.trim().slice(0, 32) || "未填备注";
         saveState();
         renderCodesLibrary();
-        renderResults();
+        renderSquadGrid();
         showToast("备注已更新！");
       });
     });
@@ -918,7 +1358,7 @@
         state.buildCodes = state.buildCodes.filter((x) => x.id !== btn.dataset.libDel);
         saveState();
         renderCodesLibrary();
-        renderResults();
+        renderSquadGrid();
         showToast("已删除改枪码");
       });
     });
@@ -927,77 +1367,127 @@
   function renderHistoryAndPools() {
     $("historyCountBadge").textContent = state.history.length;
 
-    const poolDefs = [
-      { key: "weapon", title: "已随到枪械", list: DATA.weapons },
-      { key: "helmet", title: "已随到头盔", list: DATA.helmets },
-      { key: "armor", title: "已随到护甲", list: DATA.armors },
-      { key: "map", title: "已随到地图", list: DATA.maps }
+    const poolsContainer = $("usedPoolsGrid");
+    const mapTags =
+      state.map.used.length === 0
+        ? `<span class="empty-inline">暂无已随到地图</span>`
+        : state.map.used
+            .map((id) => {
+              const m = byId(DATA.maps, id);
+              return m ? `<span class="used-tag">${escapeHtml(m.name)}<button data-restore-map="${id}" title="放回地图池">✕</button></span>` : "";
+            })
+            .join("");
+
+    const blocks = [
+      `
+      <div class="used-player-block">
+        <div class="used-player-header">
+          <strong>全队统一地图去重池 (${state.map.used.length}/${DATA.maps.length})</strong>
+          <button class="btn-link" id="resetMapPoolBtn">刷新地图池</button>
+        </div>
+        <div class="used-tags">${mapTags}</div>
+      </div>
+      `
     ];
 
-    const poolsGrid = $("usedPoolsGrid");
-    poolsGrid.innerHTML = poolDefs
-      .map(({ key, title, list }) => {
-        const usedIds = state.used[key];
-        const tags =
-          usedIds.length === 0
-            ? `<span class="empty-inline">暂无已排除项</span>`
-            : usedIds
-                .map((id) => {
-                  const obj = byId(list, id);
-                  if (!obj) return "";
-                  return `<span class="used-tag">${escapeHtml(obj.name)}<button data-restore-slot="${key}" data-restore-id="${id}" title="放回随机池">✕</button></span>`;
-                })
-                .join("");
+    state.players.forEach((p, idx) => {
+      const subCards = [
+        { key: "weapon", label: "枪械", list: DATA.weapons },
+        { key: "helmet", label: "头盔", list: DATA.helmets },
+        { key: "armor", label: "护甲", list: DATA.armors }
+      ]
+        .map(({ key, label, list }) => {
+          const usedIds = p.used[key];
+          const tags =
+            usedIds.length === 0
+              ? `<span class="empty-inline">暂无</span>`
+              : usedIds
+                  .map((id) => {
+                    const obj = byId(list, id);
+                    return obj ? `<span class="used-tag">${escapeHtml(obj.name)}<button data-restore-p="${idx}:${key}:${id}" title="放回此人随机池">✕</button></span>` : "";
+                  })
+                  .join("");
+          return `
+            <div class="used-pool-card">
+              <div class="used-pool-head">
+                <span>${label} (${usedIds.length})</span>
+                <button class="btn-link" data-reset-pslot="${idx}:${key}">刷新</button>
+              </div>
+              <div class="used-tags">${tags}</div>
+            </div>
+          `;
+        })
+        .join("");
 
-        return `
-        <div class="used-pool-card">
-          <div class="used-pool-head">
-            <span>${title} (${usedIds.length})</span>
-            <button class="btn-link" data-reset-single="${key}">刷新此池</button>
+      blocks.push(`
+        <div class="used-player-block">
+          <div class="used-player-header">
+            <strong>P${idx + 1} · ${escapeHtml(p.name)}（独立去重池）</strong>
+            <button class="btn-link" data-reset-pall="${idx}">重置此人全部池</button>
           </div>
-          <div class="used-tags">${tags}</div>
+          <div class="used-player-grid">${subCards}</div>
         </div>
-      `;
-      })
-      .join("");
+      `);
+    });
 
-    poolsGrid.querySelectorAll("[data-restore-id]").forEach((btn) => {
+    poolsContainer.innerHTML = blocks.join("");
+
+    $("resetMapPoolBtn")?.addEventListener("click", () => resetMapPool(true));
+
+    poolsContainer.querySelectorAll("[data-restore-map]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const slot = btn.dataset.restoreSlot;
-        const id = btn.dataset.restoreId;
-        state.used[slot] = state.used[slot].filter((x) => x !== id);
+        state.map.used = state.map.used.filter((x) => x !== btn.dataset.restoreMap);
         saveState();
         renderAll();
-        showToast("已放回随机池");
+        showToast("已放回地图池");
       });
     });
 
-    poolsGrid.querySelectorAll("[data-reset-single]").forEach((btn) => {
-      btn.addEventListener("click", () => resetPool(btn.dataset.resetSingle, true));
+    poolsContainer.querySelectorAll("[data-restore-p]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [pStr, slot, id] = btn.dataset.restoreP.split(":");
+        const pIdx = Number(pStr);
+        state.players[pIdx].used[slot] = state.players[pIdx].used[slot].filter((x) => x !== id);
+        saveState();
+        renderAll();
+        showToast(`已放回 ${state.players[pIdx].name} 的随机池`);
+      });
+    });
+
+    poolsContainer.querySelectorAll("[data-reset-pslot]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [pStr, slot] = btn.dataset.resetPslot.split(":");
+        resetPlayerPool(Number(pStr), slot, true);
+      });
+    });
+
+    poolsContainer.querySelectorAll("[data-reset-pall]").forEach((btn) => {
+      btn.addEventListener("click", () => resetPlayerPool(Number(btn.dataset.resetPall), "all", true));
     });
 
     const histEl = $("historyList");
     if (state.history.length === 0) {
-      histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「转盘」抽一局吧！</div>`;
+      histEl.innerHTML = `<div class="empty-state">还没有抽取记录，去「转盘」一键随机吧！</div>`;
       return;
     }
 
     histEl.innerHTML = state.history
       .map((h) => {
         const map = byId(DATA.maps, h.map);
-        const helmet = byId(DATA.helmets, h.helmet);
-        const armor = byId(DATA.armors, h.armor);
-        const weapon = byId(DATA.weapons, h.weapon);
+        const pLines = (h.players || [])
+          .map((p) => {
+            const hl = byId(DATA.helmets, p.helmet);
+            const ar = byId(DATA.armors, p.armor);
+            const wp = byId(DATA.weapons, p.weapon);
+            return `<span>[${escapeHtml(p.name)}] ${hl ? hl.name : "-"} / ${ar ? ar.name : "-"} / <strong style="color:var(--accent)">${wp ? wp.name : "-"}</strong></span>`;
+          })
+          .join(" · ");
         return `
         <div class="history-item">
           <div class="history-main">
             <strong>${map ? escapeHtml(map.name) : "-"}</strong>
-            <span>·</span>
-            <span>${helmet ? `[${helmet.tier}头] ${escapeHtml(helmet.name)}` : "-"}</span>
-            <span>·</span>
-            <span>${armor ? `[${armor.tier}甲] ${escapeHtml(armor.name)}` : "-"}</span>
-            <span>·</span>
-            <strong style="color:var(--accent)">${weapon ? escapeHtml(weapon.name) : "-"}</strong>
+            <span>|</span>
+            ${pLines}
           </div>
           <span class="history-time">${escapeHtml(h.time)}</span>
         </div>
@@ -1007,8 +1497,10 @@
   }
 
   function renderAll() {
+    renderSquadModeBar();
     renderWeaponCategoryBar();
-    renderResults();
+    renderSharedMap();
+    renderSquadGrid();
     renderPoolStats();
     renderCodesLibrary();
     renderHistoryAndPools();
@@ -1020,6 +1512,21 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function openQuickAddModal(weapon) {
+    const count = state.buildCodes.filter((c) => c.weaponId === weapon.id).length;
+    if (count >= MAX_CODES_PER_WEAPON) {
+      document.querySelector('.tab-btn[data-tab="codes"]').click();
+      showToast(`该枪已满 ${MAX_CODES_PER_WEAPON} 个槽位，可在这里管理或删除旧方案`);
+      return;
+    }
+    $("quickWeaponId").value = weapon.id;
+    $("quickWeaponName").value = `${weapon.name}（当前 ${count}/${MAX_CODES_PER_WEAPON}）`;
+    $("quickCodeLabel").value = "";
+    $("quickCodeValue").value = "";
+    $("quickModal").classList.remove("hidden");
+    $("quickCodeLabel").focus();
   }
 
   function addBuildCode(weaponId, label, code) {
@@ -1047,7 +1554,7 @@
     state.buildCodes.unshift(entry);
     saveState();
     renderCodesLibrary();
-    renderResults();
+    renderSquadGrid();
     sync.send({ type: "SYNC_CODES", buildCodes: [entry] });
     showToast(`已保存「${cleanLabel}」(${existingForWeapon.length + 1}/${MAX_CODES_PER_WEAPON})`);
     return true;
@@ -1065,9 +1572,32 @@
     $("switchRoomBtn").addEventListener("click", () => {
       const next = window.prompt("输入新房间号（英文/数字，例如 SQUAD-01 或 6666）：", sync.roomId);
       if (!next) return;
-      if (sync.switchRoom(next)) {
-        showToast(`已切换至房间 ${sync.roomId}`);
+      if (sync.switchRoom(next)) showToast(`已切换至房间 ${sync.roomId}`);
+    });
+
+    // Squad Mode selector (Auto / 1 / 2 / 3)
+    document.querySelectorAll("[data-squad-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.settings.squadMode = btn.dataset.squadMode;
+        saveState();
+        sync.send({ type: "SQUAD_MODE", squadMode: state.settings.squadMode });
+        renderAll();
+      });
+    });
+
+    // Map Lock & Reroll
+    document.querySelector("[data-lock-map]").addEventListener("click", () => {
+      state.map.locked = !state.map.locked;
+      saveState();
+      renderSharedMap();
+    });
+
+    $("rerollMapBtn").addEventListener("click", () => {
+      if (state.map.locked) {
+        showToast("地图已锁定，请先解锁再重随");
+        return;
       }
+      rollSquad({ onlyMap: true });
     });
 
     $("syncCodesBtn").addEventListener("click", () => {
@@ -1086,6 +1616,7 @@
       state.settings.categories = { ar: true, smg: true, dmr: true, sr: true, lmg: true };
       saveState();
       renderWeaponCategoryBar();
+      renderSquadGrid();
       renderPoolStats();
       showToast("已全选 5 类武器");
     });
@@ -1103,14 +1634,7 @@
       });
     });
 
-    $("rollAllBtn").addEventListener("click", () => {
-      const slots = ["map", "helmet", "armor", "weapon"].filter((s) => !state.locks[s]);
-      if (slots.length === 0) {
-        showToast("所有项目都已锁定，请至少解锁一项");
-        return;
-      }
-      rollSlots(slots);
-    });
+    $("rollAllBtn").addEventListener("click", () => rollSquad());
 
     document.addEventListener("keydown", (e) => {
       const tag = document.activeElement?.tagName;
@@ -1124,32 +1648,12 @@
       }
     });
 
-    document.querySelectorAll(".reroll-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const slot = btn.dataset.reroll;
-        if (state.locks[slot]) {
-          showToast("该项已锁定，请先解锁再单独重随");
-          return;
-        }
-        rollSlots([slot]);
-      });
-    });
-
-    document.querySelectorAll(".lock-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const slot = btn.dataset.lock;
-        state.locks[slot] = !state.locks[slot];
-        saveState();
-        renderResults();
-      });
-    });
-
     $("noRepeatToggle").addEventListener("change", (e) => {
       state.settings.noRepeat = e.target.checked;
       saveState();
-      renderWeaponCategoryBar();
+      renderSquadGrid();
       renderPoolStats();
-      showToast(e.target.checked ? "已开启不重复机制" : "已关闭不重复机制");
+      showToast(e.target.checked ? "已开启每人独立去重机制" : "已关闭去重机制");
     });
 
     $("soundToggle").addEventListener("change", (e) => {
@@ -1173,7 +1677,7 @@
       input.addEventListener("change", () => {
         state.settings.noRepeatScope[input.dataset.scope] = input.checked;
         saveState();
-        renderWeaponCategoryBar();
+        renderSquadGrid();
         renderPoolStats();
       });
     });
@@ -1184,8 +1688,8 @@
       $("toggleFilterBtn").setAttribute("aria-expanded", String(!hidden));
     });
 
-    $("resetAllPoolBtn").addEventListener("click", () => resetPool("all", true));
-    $("resetPoolFromHistoryBtn").addEventListener("click", () => resetPool("all", true));
+    $("resetAllPoolBtn").addEventListener("click", () => resetAllPools(true));
+    $("resetPoolFromHistoryBtn").addEventListener("click", () => resetAllPools(true));
     $("clearHistoryBtn").addEventListener("click", () => {
       state.history = [];
       saveState();
@@ -1194,21 +1698,22 @@
     });
 
     $("copyLoadoutBtn").addEventListener("click", () => {
-      const map = byId(DATA.maps, state.current.map);
-      const helmet = byId(DATA.helmets, state.current.helmet);
-      const armor = byId(DATA.armors, state.current.armor);
-      const weapon = byId(DATA.weapons, state.current.weapon);
-      const codes = weapon ? state.buildCodes.filter((c) => c.weaponId === weapon.id) : [];
-
+      const map = byId(DATA.maps, state.map.current);
+      const count = getActiveSquadCount();
       const lines = [
-        "【三角洲行动 · 随机三四套出装】",
-        `地图：${map ? `${map.name}（普通）` : "-"}`,
-        `头盔：${helmet ? `[${helmet.tier}级] ${helmet.name}` : "-"}`,
-        `护甲：${armor ? `[${armor.tier}级] ${armor.name}` : "-"}`,
-        `武器：${weapon ? weapon.name : "-"}`
+        `【三角洲行动 · ${count}人小队出装】`,
+        `统一地图：${map ? `${map.name}（普通）` : "-"}`
       ];
-      if (codes.length > 0) lines.push(`改枪码(${codes[0].label})：${codes[0].code}`);
-      copyText(lines.join("\n"), "本局出装已复制，可直接发给队友！");
+      for (let i = 0; i < count; i++) {
+        const p = state.players[i];
+        const hl = byId(DATA.helmets, p.current.helmet);
+        const ar = byId(DATA.armors, p.current.armor);
+        const wp = byId(DATA.weapons, p.current.weapon);
+        const codes = wp ? state.buildCodes.filter((c) => c.weaponId === wp.id) : [];
+        lines.push(`— ${p.name}：${hl ? `[${hl.tier}头]${hl.name}` : "-"} + ${ar ? `[${ar.tier}甲]${ar.name}` : "-"} + ${wp ? wp.name : "-"}`);
+        if (codes.length > 0) lines.push(`   改枪码(${codes[0].label})：${codes[0].code}`);
+      }
+      copyText(lines.join("\n"), "全队出装文本已复制，可直接发群里！");
     });
 
     $("codeWeaponSelect").addEventListener("change", updateSelectedWeaponQuota);
@@ -1226,7 +1731,7 @@
     $("codesCatFilter").addEventListener("change", renderCodesLibrary);
 
     $("exportCodesBtn").addEventListener("click", () => {
-      const payload = JSON.stringify({ version: 3, buildCodes: state.buildCodes }, null, 2);
+      const payload = JSON.stringify({ version: 4, buildCodes: state.buildCodes }, null, 2);
       const blob = new Blob([payload], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1263,7 +1768,7 @@
           });
           saveState();
           renderCodesLibrary();
-          renderResults();
+          renderSquadGrid();
           showToast(`成功导入 ${added} 条新改枪码`);
         } catch {
           showToast("备份文件格式不正确");
@@ -1271,23 +1776,6 @@
         e.target.value = "";
       };
       reader.readAsText(file);
-    });
-
-    $("quickAddCodeBtn").addEventListener("click", () => {
-      const weapon = byId(DATA.weapons, state.current.weapon);
-      if (!weapon) return;
-      const count = state.buildCodes.filter((c) => c.weaponId === weapon.id).length;
-      if (count >= MAX_CODES_PER_WEAPON) {
-        document.querySelector('.tab-btn[data-tab="codes"]').click();
-        showToast(`该枪已满 ${MAX_CODES_PER_WEAPON} 个槽位，可在这里管理或删除旧方案`);
-        return;
-      }
-      $("quickWeaponId").value = weapon.id;
-      $("quickWeaponName").value = `${weapon.name}（当前 ${count}/${MAX_CODES_PER_WEAPON}）`;
-      $("quickCodeLabel").value = "";
-      $("quickCodeValue").value = "";
-      $("quickModal").classList.remove("hidden");
-      $("quickCodeLabel").focus();
     });
 
     document.querySelectorAll("[data-close-modal]").forEach((el) => {

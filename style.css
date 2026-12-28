@@ -352,6 +352,31 @@ html, body {
   gap: 8px;
 }
 
+.squad-mode-group {
+  display: inline-flex;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.mode-btn:hover { color: var(--text); }
+.mode-btn.active { background: var(--accent-bg); color: var(--accent); }
+
 .mini-switch {
   display: inline-flex;
   align-items: center;
@@ -580,14 +605,206 @@ html, body {
 }
 .exhausted-banner.hidden { display: none; }
 
-/* === 4-CARD TACTICAL LOADOUT GRID === */
-.results-grid {
+/* === SHARED SQUAD MAP BANNER === */
+.shared-map-section {
+  margin-bottom: 12px;
+}
+
+.shared-map-layout {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 320px 1fr;
+  min-height: 132px;
+}
+
+.shared-map-media {
+  position: relative;
+  min-height: 132px;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: #0d1117;
+}
+
+.shared-map-info {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.shared-map-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* === PER-PLAYER SQUAD LOADOUT GRID === */
+.squad-grid {
+  display: grid;
   gap: 12px;
 }
 
-.card-weapon { grid-column: span 3; }
+.squad-grid.cols-1 { grid-template-columns: 1fr; }
+.squad-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.squad-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+
+.player-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.player-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.player-id-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.player-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.player-name-btn {
+  appearance: none;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.player-name-btn:hover { color: var(--accent); }
+.player-name-btn small { font-size: 11px; color: var(--text-dim); font-weight: 400; }
+
+.player-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.player-pool-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px 12px;
+  background: rgba(11, 13, 16, 0.55);
+  border-bottom: 1px solid var(--border);
+}
+
+.player-gear-stack {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.player-armor-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.squad-grid.cols-1 .player-gear-stack {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 12px;
+}
+
+.squad-grid.cols-1 .player-armor-row {
+  grid-template-columns: 1fr 1fr;
+}
+
+.mini-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: #0d1117;
+  overflow: hidden;
+}
+
+.weapon-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  background: #0d1117;
+  overflow: hidden;
+}
+
+.mini-card-content {
+  padding: 9px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.mini-card-content .result-main {
+  font-size: 15px;
+}
+
+.mini-card-content .result-main.weapon-name {
+  font-size: 18px;
+}
+
+.mini-card-content .result-sub {
+  font-size: 11.5px;
+  margin-bottom: 8px;
+}
+
+.used-pools-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.used-player-block {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.used-player-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.used-player-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
 
 .result-card {
   position: relative;
@@ -1182,9 +1399,15 @@ html, body {
 .file-btn { position: relative; overflow: hidden; }
 
 /* === MOBILE-FIRST RESPONSIVE OPTIMIZATION === */
+@media (max-width: 1080px) {
+  .squad-grid.cols-3 { grid-template-columns: repeat(2, 1fr); }
+}
+
 @media (max-width: 920px) {
-  .weapon-layout { grid-template-columns: 1fr; }
-  .weapon-media { border-right: none; border-bottom: 1px solid var(--border); aspect-ratio: 16 / 9; min-height: auto; }
+  .shared-map-layout { grid-template-columns: 1fr; }
+  .shared-map-media { border-right: none; border-bottom: 1px solid var(--border); aspect-ratio: 16 / 7; min-height: auto; }
+  .squad-grid.cols-1 .player-gear-stack { grid-template-columns: 1fr; }
+  .used-player-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
@@ -1200,13 +1423,14 @@ html, body {
   .weapon-cat-group { width: 100%; display: grid; grid-template-columns: repeat(2, 1fr); }
   .cat-toggle-btn { justify-content: space-between; }
   .console-toggles { width: 100%; justify-content: space-between; }
+  .squad-mode-group { width: 100%; justify-content: space-between; }
+  .mode-btn { flex: 1; }
   .btn-roll-main { width: 100%; min-width: 0; font-size: 14.5px; padding: 12px 14px; }
   .btn-secondary-cmd { width: 100%; padding: 9px; }
   .pool-readout { width: 100%; margin-left: 0; justify-content: space-between; }
   .kbd { display: none; }
 
-  .results-grid { grid-template-columns: 1fr; gap: 10px; }
-  .card-weapon { grid-column: span 1; }
+  .squad-grid.cols-2, .squad-grid.cols-3 { grid-template-columns: 1fr; }
   .code-form { grid-template-columns: 1fr; }
   .form-field-wide, .form-submit { grid-column: span 1; }
 }

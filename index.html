@@ -7,14 +7,14 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <meta name="theme-color" content="#0b0d10" />
-  <title>三角洲行动 · 烽火地带出装终端 · Crafted by Gemini</title>
-  <link rel="stylesheet" href="style.css?v=20261228-4" />
+  <title>三角洲行动 · 小队联机出装终端 · Crafted by Gemini</title>
+  <link rel="stylesheet" href="style.css?v=20261228-5" />
 </head>
 <body>
   <div class="tactical-bg" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <!-- Compact Tactical Topbar (No oversized AI hero!) -->
+    <!-- Compact Tactical Topbar -->
     <header class="topbar">
       <div class="topbar-brand">
         <div class="mascot-badge" title="二次元 Gemini 战术看板娘">
@@ -22,10 +22,10 @@
         </div>
         <div class="brand-meta">
           <div class="brand-line">
-            <h1>三角洲行动 · 出装终端</h1>
+            <h1>三角洲行动 · 小队出装终端</h1>
             <span class="gemini-tag">✦ BY GEMINI</span>
           </div>
-          <p class="brand-sub">普通模式（大坝 / 长弓 / AZ3）· 唯一三套 + 全四套 · 官方实装图</p>
+          <p class="brand-sub">普通模式（大坝 / 长弓 / AZ3）· 统一地图 · 按人数独立头甲枪与独立去重池</p>
         </div>
       </div>
 
@@ -51,25 +51,33 @@
             改枪码 <span id="codeCountBadge" class="badge">0</span>
           </button>
           <button class="tab-btn" data-tab="history" role="tab" aria-selected="false">
-            去重池 <span id="historyCountBadge" class="badge">0</span>
+            独立去重池 <span id="historyCountBadge" class="badge">0</span>
           </button>
         </nav>
       </div>
     </header>
 
-    <!-- Main Tab 1: Tactical Roulette -->
+    <!-- Main Tab 1: Squad Tactical Roulette -->
     <main id="tab-draw" class="tab-panel active">
-      <!-- Unified Command Console: Weapon Filters + Rules + PRIMARY ROLL BUTTON RIGHT HERE! -->
+      <!-- Unified Command Console: Weapon Filters + Squad Size + PRIMARY ROLL BUTTON RIGHT HERE -->
       <section class="command-console">
         <div class="console-top">
-          <!-- 4 Weapon Category Multi-Select -->
+          <!-- 5 Weapon Categories Multi-Select -->
           <div class="weapon-cat-group" id="weaponCategoryBar"></div>
 
           <div class="console-toggles">
-            <label class="mini-switch" title="开启后，已抽到过的项目在重置前不会再次出现">
+            <!-- Squad Count Mode Selector: Auto (Room Online) / 1 / 2 / 3 -->
+            <div class="squad-mode-group" id="squadModeGroup" title="按房间在线人数自动分配，或手动指定小队人数（最多3人）">
+              <button type="button" class="mode-btn active" data-squad-mode="auto">按房间人数</button>
+              <button type="button" class="mode-btn" data-squad-mode="1">1人</button>
+              <button type="button" class="mode-btn" data-squad-mode="2">2人</button>
+              <button type="button" class="mode-btn" data-squad-mode="3">3人</button>
+            </div>
+
+            <label class="mini-switch" title="开启后，每人已抽到过的装备在重置前不会再次出现">
               <input type="checkbox" id="noRepeatToggle" checked />
               <span class="mini-slider"></span>
-              <span>不重复</span>
+              <span>独立去重</span>
             </label>
             <label class="mini-switch" title="转盘机械拨片音效">
               <input type="checkbox" id="soundToggle" checked />
@@ -77,7 +85,7 @@
               <span>音效</span>
             </label>
             <button id="selectAllCatsBtn" class="btn-cmd" type="button">全选5类</button>
-            <button id="resetAllPoolBtn" class="btn-cmd" type="button" title="刷新重置不重复池">重置池</button>
+            <button id="resetAllPoolBtn" class="btn-cmd" type="button" title="重置全队所有人的去重池和地图池">重置全队池</button>
             <button id="toggleFilterBtn" class="btn-cmd" type="button" aria-expanded="false">高级</button>
           </div>
         </div>
@@ -117,12 +125,12 @@
               <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
               <circle cx="12" cy="12" r="2.2" fill="currentColor" />
             </svg>
-            <span id="rollBtnLabel">启动战术转盘 · 随机头甲枪 + 地图</span>
+            <span id="rollBtnLabel">启动小队转盘 · 统一地图 + 各自头甲枪</span>
             <kbd class="kbd">Space</kbd>
           </button>
 
           <button id="copyLoadoutBtn" class="btn-secondary-cmd" type="button" disabled>
-            复制出装
+            复制全队出装
           </button>
 
           <div class="pool-readout" id="poolStats"></div>
@@ -132,148 +140,27 @@
       <!-- Exhausted Pool Banner -->
       <div id="exhaustedBanner" class="exhausted-banner hidden"></div>
 
-      <!-- 4-Card Tactical Loadout Grid -->
-      <section class="results-grid" aria-live="polite">
-        <!-- Map Card -->
-        <article class="result-card card-map" data-slot="map">
-          <div class="card-media media-map">
-            <img id="resMapImg" src="assets/official/map-dam.png" alt="地图官方图" class="card-img img-cover is-placeholder" />
-            <div class="roulette-stage hidden" id="roulette-map">
-              <div class="roulette-pointer"></div>
-              <div class="roulette-track" id="track-map"></div>
-            </div>
-            <div class="card-media-overlay"></div>
-            <div class="card-head-overlay">
-              <span class="slot-tag">部署地图 · 普通</span>
-              <div class="card-tools">
-                <button class="icon-btn lock-btn" data-lock="map" title="锁定/解锁地图">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                  </svg>
-                </button>
-                <button class="icon-btn reroll-btn" data-reroll="map" title="单独转盘重随地图">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                    <path d="M16 16h5v5" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <span class="media-badge" id="resMapBadge">大坝 / 长弓 / AZ3</span>
-          </div>
-          <div class="card-content">
-            <div class="result-main" id="resMapName">待随机</div>
-            <div class="result-sub" id="resMapMeta">零号大坝 / 长弓溪谷 / AZ3 核电站</div>
-            <div class="card-foot">
-              <span class="tier-pill mode-normal">普通难度</span>
-              <span class="pool-mini" id="poolMapMini"></span>
-            </div>
-          </div>
-        </article>
-
-        <!-- Helmet Card -->
-        <article class="result-card card-helmet" data-slot="helmet">
-          <div class="card-media media-item">
-            <img id="resHelmetImg" src="assets/official/h_dich_train.png" alt="头盔官方图" class="card-img img-contain is-placeholder" />
-            <div class="roulette-stage hidden" id="roulette-helmet">
-              <div class="roulette-pointer"></div>
-              <div class="roulette-track" id="track-helmet"></div>
-            </div>
-            <div class="card-media-overlay"></div>
-            <div class="card-head-overlay">
-              <span class="slot-tag">防弹头盔 · 三/四套</span>
-              <div class="card-tools">
-                <button class="icon-btn lock-btn" data-lock="helmet" title="锁定/解锁头盔">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                  </svg>
-                </button>
-                <button class="icon-btn reroll-btn" data-reroll="helmet" title="单独转盘重随头盔">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                    <path d="M16 16h5v5" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <span class="media-badge" id="resHelmetBadge">无自闭头 · 无1/2级</span>
-          </div>
-          <div class="card-content">
-            <div class="result-main" id="resHelmetName">待随机</div>
-            <div class="result-sub" id="resHelmetMeta">MC201 听力三头 + DICH / GT1 / MHS</div>
-            <div class="card-foot">
-              <span class="tier-pill" id="resHelmetTier">未抽取</span>
-              <span class="pool-mini" id="poolHelmetMini"></span>
-            </div>
-          </div>
-        </article>
-
-        <!-- Armor Card -->
-        <article class="result-card card-armor" data-slot="armor">
-          <div class="card-media media-item">
-            <img id="resArmorImg" src="assets/official/a_mk2.png" alt="护甲官方图" class="card-img img-contain is-placeholder" />
-            <div class="roulette-stage hidden" id="roulette-armor">
-              <div class="roulette-pointer"></div>
-              <div class="roulette-track" id="track-armor"></div>
-            </div>
-            <div class="card-media-overlay"></div>
-            <div class="card-head-overlay">
-              <span class="slot-tag">防弹护甲 · 三/四套</span>
-              <div class="card-tools">
-                <button class="icon-btn lock-btn" data-lock="armor" title="锁定/解锁护甲">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-                  </svg>
-                </button>
-                <button class="icon-btn reroll-btn" data-reroll="armor" title="单独转盘重随护甲">
-                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                    <path d="M16 16h5v5" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <span class="media-badge" id="resArmorBadge">无胸挂 · 无1/2级</span>
-          </div>
-          <div class="card-content">
-            <div class="result-main" id="resArmorName">待随机</div>
-            <div class="result-sub" id="resArmorMeta">射手战术背心 + 全五款四级甲</div>
-            <div class="card-foot">
-              <span class="tier-pill" id="resArmorTier">未抽取</span>
-              <span class="pool-mini" id="poolArmorMini"></span>
-            </div>
-          </div>
-        </article>
-
-        <!-- Weapon Card (Featured Split Armory Showcase) -->
-        <article class="result-card card-weapon" data-slot="weapon">
-          <div class="weapon-layout">
-            <div class="weapon-media media-item">
-              <img id="resWeaponImg" src="assets/official/w_m4a1.png" alt="武器官方图" class="card-img img-contain img-weapon is-placeholder" />
-              <div class="roulette-stage roulette-wide hidden" id="roulette-weapon">
+      <!-- Shared Squad Map Banner Card -->
+      <section class="shared-map-section">
+        <article class="result-card shared-map-card" data-slot="map">
+          <div class="shared-map-layout">
+            <div class="shared-map-media">
+              <img id="resMapImg" src="assets/official/map-dam.png?v=20261228-5" alt="全队统一地图" class="card-img img-cover is-placeholder" />
+              <div class="roulette-stage roulette-wide hidden" id="roulette-map">
                 <div class="roulette-pointer"></div>
-                <div class="roulette-track" id="track-weapon"></div>
+                <div class="roulette-track" id="track-map"></div>
               </div>
               <div class="card-media-overlay"></div>
               <div class="card-head-overlay">
-                <span class="slot-tag">主武器 · 官方实装图</span>
+                <span class="slot-tag">全队统一地图 · 普通模式</span>
                 <div class="card-tools">
-                  <button class="icon-btn lock-btn" data-lock="weapon" title="锁定/解锁武器">
+                  <button class="icon-btn lock-btn" data-lock-map title="锁定/解锁统一地图">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                       <path d="M7 11V7a5 5 0 0 1 9.9-1" />
                     </svg>
                   </button>
-                  <button class="icon-btn reroll-btn" data-reroll="weapon" title="单独转盘重随武器">
+                  <button class="icon-btn reroll-btn" id="rerollMapBtn" title="单独转盘重随地图">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                       <path d="M3 3v5h5" />
@@ -283,37 +170,28 @@
                   </button>
                 </div>
               </div>
-              <span class="media-badge" id="resWeaponBadge">步枪 / 冲锋枪 / 连狙 / 栓狙 / 机枪</span>
+              <span class="media-badge" id="resMapBadge">大坝 / 长弓 / AZ3</span>
             </div>
 
-            <div class="weapon-details">
-              <div class="weapon-title-row">
+            <div class="shared-map-info">
+              <div class="shared-map-top">
                 <div>
-                  <div class="result-main weapon-name" id="resWeaponName">待随机</div>
-                  <div class="result-sub" id="resWeaponMeta">小队成员打开同一房间链接后，点击上方按钮即可全员实时同步转盘</div>
+                  <div class="result-main" id="resMapName">待随机</div>
+                  <div class="result-sub" id="resMapMeta">全队共享同一张普通地图 · 零号大坝 / 长弓溪谷 / AZ3 核电站</div>
                 </div>
-                <span class="tier-pill weapon-cat-pill" id="resWeaponCat">未抽取</span>
+                <span class="tier-pill mode-normal" id="squadActiveBadge">当前 1 人小队</span>
               </div>
-
-              <!-- 6-Slot Gunsmith Codes -->
-              <div class="weapon-codes-box" id="resWeaponCodesBox">
-                <div class="weapon-codes-header">
-                  <span>该枪已存改枪码 <strong id="resWeaponCodeQuota" class="quota-pill">0/6</strong></span>
-                  <button id="quickAddCodeBtn" class="btn-link hidden">+ 新增一条（最多6个）</button>
-                </div>
-                <div id="resWeaponCodesList" class="weapon-codes-list">
-                  <div class="empty-inline">抽到武器后，这里会展示全队保存的改枪码（每把枪最多 6 个），按备注区分、一键复制。</div>
-                </div>
-              </div>
-
               <div class="card-foot">
-                <span class="muted-xs" id="geminiQuote">✦ 由 Gemini 制作 · 祝各位干员把把大红</span>
-                <span class="pool-mini" id="poolWeaponMini"></span>
+                <span class="muted-xs" id="geminiQuote">✦ 由 Gemini 制作 · 全员独立头甲枪与独立去重池</span>
+                <span class="pool-mini" id="poolMapMini"></span>
               </div>
             </div>
           </div>
         </article>
       </section>
+
+      <!-- Per-Player Loadout Grid (1 / 2 / 3 Columns based on Squad Size!) -->
+      <section class="squad-grid cols-1" id="squadGrid" aria-live="polite"></section>
     </main>
 
     <!-- Main Tab 2: Build Codes Library -->
@@ -368,21 +246,21 @@
       </section>
     </main>
 
-    <!-- Main Tab 3: History & Used Pool -->
+    <!-- Main Tab 3: Independent Per-Player Pools & History -->
     <main id="tab-history" class="tab-panel">
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2>去重池 & 抽取记录</h2>
-            <p class="muted">开启「不重复」后，已随到的武器/装备不会再出现，可单项放回或一键重置（重置将同步给小队）。</p>
+            <h2>独立去重池 & 抽取记录</h2>
+            <p class="muted">3 位干员各自拥有独立的头盔、护甲、枪械去重池，互不影响；可单独放回某一项、单人重置或一键全队重置。</p>
           </div>
           <div class="panel-actions">
-            <button id="resetPoolFromHistoryBtn" class="btn-cmd" type="button">重置全部去重池</button>
+            <button id="resetPoolFromHistoryBtn" class="btn-cmd" type="button">重置全队去重池</button>
             <button id="clearHistoryBtn" class="btn-cmd btn-danger" type="button">清空历史记录</button>
           </div>
         </div>
 
-        <div class="used-pools-grid" id="usedPoolsGrid"></div>
+        <div class="used-pools-sections" id="usedPoolsGrid"></div>
 
         <h3 class="section-subhead">最近抽取记录</h3>
         <div id="historyList" class="history-list"></div>
@@ -423,8 +301,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=20261228-4"></script>
-  <script src="sync.js?v=20261228-4"></script>
-  <script src="app.js?v=20261228-4"></script>
+  <script src="data.js?v=20261228-5"></script>
+  <script src="sync.js?v=20261228-5"></script>
+  <script src="app.js?v=20261228-5"></script>
 </body>
 </html>
