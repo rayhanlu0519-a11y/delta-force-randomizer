@@ -3,6 +3,8 @@
   const STORAGE_KEY = "df_randomizer_state_v3";
   const LEGACY_KEYS = ["df_randomizer_state_v2", "df_randomizer_state_v1"];
   const MAX_CODES_PER_WEAPON = 6;
+  const ASSET_VER = "20261228-4";
+  const assetUrl = (p) => (p ? `${p}?v=${ASSET_VER}` : "");
 
   const defaultState = {
     settings: {
@@ -10,7 +12,7 @@
       sound: true,
       matchTier: false,
       autoResetMap: true,
-      categories: { ar: true, dmr: true, sr: true, lmg: true },
+      categories: { ar: true, smg: true, dmr: true, sr: true, lmg: true },
       tiers: { 3: true, 4: true },
       noRepeatScope: { weapon: true, helmet: true, armor: true, map: true }
     },
@@ -221,7 +223,7 @@
             : "var(--accent)";
         tiles.push(`
           <div class="reel-tile ${slot === "map" ? "reel-map" : ""}" style="--tile-color:${color}">
-            <img src="${item.img}" alt="${escapeHtml(item.name)}" />
+            <img src="${assetUrl(item.img)}" alt="${escapeHtml(item.name)}" />
             <span class="reel-tile-name">${escapeHtml(item.name)}</span>
           </div>
         `);
@@ -238,11 +240,11 @@
       if (slot === "armor") $("resArmorName").textContent = "转盘锁定中...";
       if (slot === "weapon") $("resWeaponName").textContent = "转盘锁定中...";
 
-      const stageWidth = stage.clientWidth || 320;
-      const jitter = (Math.random() - 0.5) * (tileWidth * 0.28);
-      const targetX = winnerIndex * tileWidth + tileWidth / 2 - stageWidth / 2 + jitter;
+      // Measure actual rendered width after un-hiding stage (critical for mobile viewports!)
+      void stage.offsetWidth;
+      const stageWidth = stage.getBoundingClientRect().width || 300;
+      const targetX = Math.max(0, winnerIndex * tileWidth + tileWidth / 2 - stageWidth / 2);
 
-      void track.offsetWidth;
       track.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.88, 0.14, 1)`;
       track.style.transform = `translate3d(-${targetX}px, 0, 0)`;
 
@@ -565,7 +567,7 @@
         $("resMapName").textContent = map.name;
         $("resMapMeta").textContent = map.desc;
         $("resMapBadge").textContent = map.tag;
-        mapImg.src = map.img;
+        mapImg.src = assetUrl(map.img);
         mapImg.classList.remove("is-placeholder");
         mapCard.style.setProperty("--card-accent", "var(--accent)");
       } else {
@@ -587,7 +589,7 @@
         $("resHelmetName").textContent = helmet.name;
         $("resHelmetMeta").textContent = helmet.note;
         $("resHelmetBadge").textContent = helmet.badge;
-        helmetImg.src = helmet.img;
+        helmetImg.src = assetUrl(helmet.img);
         helmetImg.classList.remove("is-placeholder");
         helmetTierEl.textContent = t.name;
         helmetTierEl.classList.add(t.colorClass);
@@ -616,7 +618,7 @@
         $("resArmorName").textContent = armor.name;
         $("resArmorMeta").textContent = armor.note;
         $("resArmorBadge").textContent = armor.badge;
-        armorImg.src = armor.img;
+        armorImg.src = assetUrl(armor.img);
         armorImg.classList.remove("is-placeholder");
         armorTierEl.textContent = t.name;
         armorTierEl.classList.add(t.colorClass);
@@ -645,7 +647,7 @@
         $("resWeaponMeta").textContent = `${catInfo.fullLabel} · 口径 ${weapon.caliber}`;
         $("resWeaponBadge").textContent = `${catInfo.label} · ${weapon.caliber}`;
         $("resWeaponCat").textContent = catInfo.label;
-        weaponImg.src = weapon.img;
+        weaponImg.src = assetUrl(weapon.img);
         weaponImg.classList.remove("is-placeholder");
         weaponCard.style.setProperty("--card-accent", "var(--accent)");
         weaponCard.querySelector(".weapon-media").style.setProperty("--stage-glow", "rgba(15, 227, 140, 0.14)");
@@ -654,7 +656,7 @@
       } else {
         $("resWeaponName").textContent = "待随机";
         $("resWeaponMeta").textContent = "小队成员打开同一房间链接后，点击上方按钮即可全员实时同步转盘";
-        $("resWeaponBadge").textContent = "步枪 / 连狙 / 栓狙 / 机枪";
+        $("resWeaponBadge").textContent = "步枪 / 冲锋枪 / 连狙 / 栓狙 / 机枪";
         $("resWeaponCat").textContent = "未抽取";
         $("resWeaponCodeQuota").textContent = `0/${MAX_CODES_PER_WEAPON}`;
         $("resWeaponCodeQuota").classList.remove("is-full");
@@ -783,8 +785,10 @@
 
   function renderWeaponSelect() {
     const select = $("codeWeaponSelect");
-    const groups = { ar: [], dmr: [], sr: [], lmg: [] };
-    DATA.weapons.forEach((w) => groups[w.cat].push(w));
+    const groups = { ar: [], smg: [], dmr: [], sr: [], lmg: [] };
+    DATA.weapons.forEach((w) => {
+      if (groups[w.cat]) groups[w.cat].push(w);
+    });
 
     select.innerHTML = Object.entries(groups)
       .map(([cat, list]) => {
@@ -874,7 +878,7 @@
         <div class="weapon-group-card">
           <div class="weapon-group-head">
             <div class="weapon-group-title">
-              <img src="${weapon.img}" alt="${escapeHtml(weapon.name)}" class="weapon-group-thumb" />
+              <img src="${assetUrl(weapon.img)}" alt="${escapeHtml(weapon.name)}" class="weapon-group-thumb" />
               <span class="code-tag">${catLabel}</span>
               <strong>${escapeHtml(weapon.name)}</strong>
             </div>
@@ -1079,11 +1083,11 @@
     });
 
     $("selectAllCatsBtn").addEventListener("click", () => {
-      state.settings.categories = { ar: true, dmr: true, sr: true, lmg: true };
+      state.settings.categories = { ar: true, smg: true, dmr: true, sr: true, lmg: true };
       saveState();
       renderWeaponCategoryBar();
       renderPoolStats();
-      showToast("已全选 4 类武器");
+      showToast("已全选 5 类武器");
     });
 
     document.querySelectorAll(".tab-btn").forEach((btn) => {

@@ -123,6 +123,7 @@ window.DF_DATA = {
 
   weaponCategories: {
     ar: { label: "步枪", fullLabel: "突击 / 战斗步枪" },
+    smg: { label: "冲锋枪", fullLabel: "冲锋枪" },
     dmr: { label: "连发狙", fullLabel: "精确射手步枪" },
     sr: { label: "单发狙", fullLabel: "栓动狙击步枪" },
     lmg: { label: "机枪", fullLabel: "轻机枪 / 通用机枪" }
@@ -149,6 +150,17 @@ window.DF_DATA = {
     { id: "w_ash12", name: "ASh-12 战斗步枪", cat: "ar", caliber: "12.7×55mm", img: "assets/official/w_ash12.png" },
     { id: "w_kc17", name: "KC17 突击步枪", cat: "ar", caliber: "5.56×45mm", img: "assets/official/w_kc17.png" },
     { id: "w_mdr", name: "MDR 突击步枪", cat: "ar", caliber: "5.56×45mm", img: "assets/official/w_mdr.png" },
+
+    // 冲锋枪 (9)
+    { id: "w_mp5", name: "MP5 冲锋枪", cat: "smg", caliber: "9×19mm", img: "assets/official/w_mp5.png" },
+    { id: "w_p90", name: "P90 冲锋枪", cat: "smg", caliber: "5.7×28mm", img: "assets/official/w_p90.png" },
+    { id: "w_vector", name: "Vector 冲锋枪", cat: "smg", caliber: ".45 ACP", img: "assets/official/w_vector.png" },
+    { id: "w_uzi", name: "UZI 冲锋枪", cat: "smg", caliber: "9×19mm", img: "assets/official/w_uzi.png" },
+    { id: "w_bizon", name: "野牛冲锋枪", cat: "smg", caliber: "9×19mm", img: "assets/official/w_bizon.png" },
+    { id: "w_smg45", name: "SMG-45 冲锋枪", cat: "smg", caliber: ".45 ACP", img: "assets/official/w_smg45.png" },
+    { id: "w_sr3m", name: "SR-3M 紧凑突击步枪", cat: "smg", caliber: "9×39mm", img: "assets/official/w_sr3m.png" },
+    { id: "w_vityaz", name: "勇士冲锋枪", cat: "smg", caliber: "9×19mm", img: "assets/official/w_vityaz.png" },
+    { id: "w_mp7", name: "MP7 冲锋枪", cat: "smg", caliber: "4.6×30mm", img: "assets/official/w_mp7.png" },
 
     // 连发狙 (7)
     { id: "w_sr25", name: "SR-25 射手步枪", cat: "dmr", caliber: "7.62×51mm", img: "assets/official/w_sr25.png" },

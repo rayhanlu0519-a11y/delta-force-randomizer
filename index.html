@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <meta name="theme-color" content="#0b0d10" />
   <title>三角洲行动 · 烽火地带出装终端 · Crafted by Gemini</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=20261228-4" />
 </head>
 <body>
   <div class="tactical-bg" aria-hidden="true"></div>
@@ -73,7 +76,7 @@
               <span class="mini-slider"></span>
               <span>音效</span>
             </label>
-            <button id="selectAllCatsBtn" class="btn-cmd" type="button">全选4类</button>
+            <button id="selectAllCatsBtn" class="btn-cmd" type="button">全选5类</button>
             <button id="resetAllPoolBtn" class="btn-cmd" type="button" title="刷新重置不重复池">重置池</button>
             <button id="toggleFilterBtn" class="btn-cmd" type="button" aria-expanded="false">高级</button>
           </div>
@@ -280,7 +283,7 @@
                   </button>
                 </div>
               </div>
-              <span class="media-badge" id="resWeaponBadge">步枪 / 连狙 / 栓狙 / 机枪</span>
+              <span class="media-badge" id="resWeaponBadge">步枪 / 冲锋枪 / 连狙 / 栓狙 / 机枪</span>
             </div>
 
             <div class="weapon-details">
@@ -354,6 +357,7 @@
           <select id="codesCatFilter" class="select-sm">
             <option value="all">全部分类</option>
             <option value="ar">步枪</option>
+            <option value="smg">冲锋枪</option>
             <option value="dmr">连发狙</option>
             <option value="sr">单发狙</option>
             <option value="lmg">机枪</option>
@@ -419,8 +423,8 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js"></script>
-  <script src="sync.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=20261228-4"></script>
+  <script src="sync.js?v=20261228-4"></script>
+  <script src="app.js?v=20261228-4"></script>
 </body>
 </html>
